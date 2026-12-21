@@ -151,3 +151,19 @@ Tidak ada kegagalan baru.
 | Commit + push ke `experiment/diag-minimal` | **GO** (disetujui pengguna) |
 | APK Redmi Pad | **menunggu persetujuan terpisah** |
 | Default ON / merge / Tahap 2 (StyleSequencer) / M3–M4 | **NO-GO** |
+
+## 9. Build APK pertama (CI run 50827406367): GAGAL, lalu diperbaiki
+
+1. **Kompilasi Android gagal** (risiko 2 di §7 benar-benar terjadi). `DiagMinimalToggle.kt` ditulis dengan package `com.yourapp.ui`, padahal folder `ui/` memakai `com.yourapp.yamahaarranger.ui`.
+   - Harness desktop tidak menangkapnya karena tesnya meng-import package yang sama-sama salah.
+   - **Perbaikan:** package dibetulkan, import tes disesuaikan, dan guard kini mem-pin bahwa package tombol = package Inspector.
+2. **Langkah "DEVICE ROUTING V1" gagal karena image runner baru** (`ubuntu-26.04`, libstdc++ lebih baru): mock `tests/mocks/oboe/Oboe.h` memakai `int32_t` tanpa `<cstdint>`.
+   - File ini dan tesnya tidak diubah oleh DIAG MINIMAL; kerusakan ini akan menimpa branch lain juga.
+   - **Perbaikan test-only:** satu baris `#include <cstdint>` di mock. Tidak ada kode aplikasi yang berubah.
+
+**Setelah perbaikan (lokal):**
+- guard PASS;
+- `test_device_routing_native` PASS;
+- UI desktop 25/25 PASS.
+
+Kompilasi Android dibuktikan oleh run CI berikutnya.

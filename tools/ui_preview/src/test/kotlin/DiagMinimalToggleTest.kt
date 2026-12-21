@@ -8,8 +8,8 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
-import com.yourapp.ui.DiagMinimalToggle
-import com.yourapp.ui.DiagMinimalToggleTags
+import com.yourapp.yamahaarranger.ui.DiagMinimalToggle
+import com.yourapp.yamahaarranger.ui.DiagMinimalToggleTags
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

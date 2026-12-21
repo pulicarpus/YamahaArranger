@@ -205,5 +205,6 @@ for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'style', J + 'yama
 _tg = (ROOT / J / 'ui/DiagMinimalToggle.kt').read_text()
 assert 'OutlinedButton(enabled = !busy && !playing,' in _tg and 'label = status()' in _tg, 'DIAG_MINIMAL button: locked while playing, label read back from the real state'
 _ins = (ROOT / J / 'ui/Sf2StyleInspectorScreen.kt').read_text()
+assert _tg.splitlines()[0] == _ins.splitlines()[0], 'DIAG_MINIMAL button: same Kotlin package as the Inspector (the desktop harness cannot see this; the Android build can)'
 assert _ins.count('DiagMinimalToggle(') == 1 and 'DiagMinimalToggle(playing = state.isPlaying, busy = exportBusy, status = viewModel::diagMinimalLabel, toggle = viewModel::toggleDiagMinimal,' in _ins, 'DIAG_MINIMAL button: one Inspector call site wired to the ViewModel'
 print('DIAG_MINIMAL GUARD PASS')

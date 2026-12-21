@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <cstdint> // newer libstdc++ (ubuntu-26.04 runners) no longer pulls int32_t in through <memory>
 namespace oboe {
 enum class Result { OK=0,ErrorInternal=-1,ErrorDisconnected=-899 };
 enum class Direction { Output };enum class PerformanceMode { None,LowLatency };
