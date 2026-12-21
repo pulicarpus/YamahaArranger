@@ -2239,6 +2239,9 @@ class MainViewModel @Inject constructor(
     fun diagMinimalLabel(): String = com.yourapp.yamahaarranger.audio.DiagMinimal.status(diagMinimalPort)
     fun toggleDiagMinimal(): Boolean = setDiagMinimal(!com.yourapp.yamahaarranger.audio.DiagMinimal.on)
     fun r22ShadowEnabled(): Boolean = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.enabled
+    // CLEAN UI: without diagnostic buttons the minimal diagnostic setup is the startup state (P-A OPTIMIZED, P-B0.1 OFF,
+    // R2-2 shadow observe OFF, native observer gates ON). Observer-only: host-proven identical events, MIDI OUT and PCM.
+    init { if (!DiagUi.VISIBLE) setDiagMinimal(true) }
     fun drumABResolved():Boolean = audioEngine.drumABResolved
     fun setDrumABMode(resolved:Boolean):Boolean = !uiState.value.isPlaying && arrangerBrain.setDrumABMode(resolved)
     fun markPcmSession(): Long {

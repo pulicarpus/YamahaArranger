@@ -207,4 +207,10 @@ assert 'OutlinedButton(enabled = !busy && !playing,' in _tg and 'label = status(
 _ins = (ROOT / J / 'ui/Sf2StyleInspectorScreen.kt').read_text()
 assert _tg.splitlines()[0] == _ins.splitlines()[0], 'DIAG_MINIMAL button: same Kotlin package as the Inspector (the desktop harness cannot see this; the Android build can)'
 assert _ins.count('DiagMinimalToggle(') == 1 and 'DiagMinimalToggle(playing = state.isPlaying, busy = exportBusy, status = viewModel::diagMinimalLabel, toggle = viewModel::toggleDiagMinimal,' in _ins, 'DIAG_MINIMAL button: one Inspector call site wired to the ViewModel'
+# CLEAN UI (experiment/clean-ui): one switch hides the diagnostic entry points and makes DIAG MINIMAL the startup state.
+assert 'const val VISIBLE = false' in _tg and 'val HIDDEN_TOOLS = setOf("LATENCY", "RIGHT DIAG")' in _tg and 'const val HIDDEN_TAB = "UTILITY"' in _tg, 'CLEAN UI: switch and hidden set pinned'
+_sx = (ROOT / J / 'ui/SxMainScreen.kt').read_text()
+assert _sx.count('DiagUi.') == 5 and 'if (!DiagUi.VISIBLE && label in DiagUi.HIDDEN_TOOLS) return' in _sx and 'if (DiagUi.VISIBLE) { // CLEAN UI: Inspector icon hidden' in _sx, 'CLEAN UI: only the reviewed hide sites in SxMainScreen'
+_vm2 = (ROOT / J / 'ui/MainViewModel.kt').read_text()
+assert _vm2.count('init { if (!DiagUi.VISIBLE) setDiagMinimal(true) }') == 1, 'CLEAN UI: DIAG MINIMAL at startup only through the reviewed switch'
 print('DIAG_MINIMAL GUARD PASS')

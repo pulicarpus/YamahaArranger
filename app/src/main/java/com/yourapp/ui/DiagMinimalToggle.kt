@@ -19,6 +19,17 @@ import androidx.compose.ui.platform.testTag
  */
 object DiagMinimalToggleTags { const val BUTTON = "diagMinimalToggle" }
 
+/**
+ * CLEAN UI build switch (experiment/clean-ui). false = no diagnostic / test entry points on the main screen (LATENCY, RIGHT DIAG,
+ * UTILITY engine log, the Inspector icon) and DIAG MINIMAL is switched ON at startup (MainViewModel init). Nothing is deleted:
+ * set VISIBLE = true to get every diagnostic tool back exactly as before.
+ */
+object DiagUi {
+    const val VISIBLE = false
+    val HIDDEN_TOOLS = setOf("LATENCY", "RIGHT DIAG")
+    const val HIDDEN_TAB = "UTILITY"
+}
+
 @Composable
 fun DiagMinimalToggle(playing: Boolean, busy: Boolean, status: () -> String, toggle: () -> Boolean,
                       onResult: (accepted: Boolean, status: String) -> Unit = { _, _ -> }, refreshKey: Any? = null) {

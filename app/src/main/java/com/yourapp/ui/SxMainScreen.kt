@@ -715,6 +715,7 @@ private fun SxNavBar(
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         tabs.forEachIndexed { i, label ->
+            if (!DiagUi.VISIBLE && label == DiagUi.HIDDEN_TAB) return@forEachIndexed // CLEAN UI: UTILITY (engine log / probe / WAV) hidden
             val modifier = Modifier.weight(1f).fillMaxHeight().then(
                 when (label) {
                     "STYLE" -> Modifier.clickable(onClick = onStyle)
@@ -736,6 +737,7 @@ private fun SxNavBar(
                 }
             }
         }
+        if (DiagUi.VISIBLE) { // CLEAN UI: Inspector icon hidden
         Surface(
             color = Color(0xFF5A2A92),
             shape = RoundedCornerShape(3.dp),
@@ -745,6 +747,7 @@ private fun SxNavBar(
                 Text("🔍", fontSize = 13.sp)
             }
         }
+        } // CLEAN UI
     }
 }
 
@@ -1251,6 +1254,7 @@ private fun SxKeyboardVoiceDialog(
 }
 
 @Composable private fun SxToolButton(label: String, active: Boolean, height: Dp, compact: Boolean, onClick: () -> Unit) {
+    if (!DiagUi.VISIBLE && label in DiagUi.HIDDEN_TOOLS) return // CLEAN UI: diagnostic tool buttons hidden
     OutlinedButton(onClick = onClick, modifier = Modifier.height(height), contentPadding = PaddingValues(horizontal = 8.dp),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = if (active) SxBlue else Color.Transparent)) {
         Text(label, fontSize = if (compact) 6.sp else 7.sp, maxLines = 1)
