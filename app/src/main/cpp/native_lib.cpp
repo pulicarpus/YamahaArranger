@@ -1,5 +1,6 @@
 #include "pa_diag_mode.h" // P-A experiment
 #include "pb01_probe.h" // P-B0.1 targeted probes
+#include "diag_minimal.h" // DIAGNOSTICS_MINIMAL
 #include "pb1a_drum_bind_cache.h" // P-B1a experiment
 #include <jni.h>
 #include <memory>
@@ -301,6 +302,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAu
 // P-B0.1 TARGETED PROBES (observer only). Role: 1 scheduler, 2 main/UI, 3 other (audio is set by render itself).
 extern "C" JNIEXPORT void JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativePbSetEnabled(JNIEnv*,jobject,jboolean e){pb01::enabled.store(e==JNI_TRUE?1:0);}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativePbEnabled(JNIEnv*,jobject){return pb01::on()?JNI_TRUE:JNI_FALSE;}
+extern "C" JNIEXPORT void JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativeSetDiagMinimal(JNIEnv*,jobject,jboolean e){diag_minimal::set(e==JNI_TRUE);} // DIAG_MINIMAL
+extern "C" JNIEXPORT jboolean JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativeDiagMinimal(JNIEnv*,jobject){return diag_minimal::active()?JNI_TRUE:JNI_FALSE;} // DIAG_MINIMAL
 extern "C" JNIEXPORT void JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativePbSetThreadRole(JNIEnv*,jobject,jint r){pb01::role=(r>=1&&r<=3)?r:3;}
 extern "C" JNIEXPORT void JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativePbVoiceWindow(JNIEnv*,jobject,jboolean start,jlong kotlinNs){pb01::windowEdge(pb01::voiceWin,pb01::RoleSched,start==JNI_TRUE,uint64_t(kotlinNs<0?0:kotlinNs),0);}
 extern "C" JNIEXPORT void JNICALL Java_com_yourapp_yamahaarranger_audio_NativeAudioBridge_nativePbChordWindow(JNIEnv*,jobject,jboolean start,jlong kotlinNs,jlong replacements){pb01::windowEdge(pb01::chordWin,pb01::RoleMain,start==JNI_TRUE,uint64_t(kotlinNs<0?0:kotlinNs),uint64_t(replacements<0?0:replacements));}

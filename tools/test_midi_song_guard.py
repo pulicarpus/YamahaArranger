@@ -29,7 +29,10 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            # P-B1a experiment (diagnostics/PB1A_DRUM_BIND_CACHE_EXPERIMENT.md): flag header and its host test
            C + 'pb1a_drum_bind_cache.h', 'tests/pb1a_drum_bind_cache_test.cpp', 'tests/pb1a_kit_change_test.cpp',
            # P-B0.2 scheduler lateness split (diagnostics/PB02_SCHEDULER_LATENESS_SPLIT.md): host tests (classifier lives in PcmSessionControls.kt)
-           'tests/rtdiag/Pb02ClassifierTest.kt', 'tests/rtdiag/Pb02EventIdentityRtTest.kt'}
+           'tests/rtdiag/Pb02ClassifierTest.kt', 'tests/rtdiag/Pb02EventIdentityRtTest.kt',
+           # DIAGNOSTICS_MINIMAL Stage 1 (diagnostics/DIAGNOSTICS_MINIMAL_STAGE1.md): native flag header, temporary Inspector button and tests (gates pinned below)
+           C + 'diag_minimal.h', J + 'ui/DiagMinimalToggle.kt', 'tests/diag_minimal_native_test.cpp', 'tests/diag_minimal_force_on.h',
+           'tests/diag_minimal_real_bass_test.cpp', 'tests/rtdiag/DiagMinimalTest.kt'}
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -180,3 +183,27 @@ for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'style', J + 'yama
     for _f in (ROOT / _d).rglob('*.kt'):
         assert 'Pb02' not in _f.read_text(), 'P-B0.2 must not reach ' + str(_f)
 print('P-B0.2 GUARD PASS')
+# DIAGNOSTICS_MINIMAL pins: observer-only gates at the reviewed sites; default OFF; never the ledger, a BASSMIDI event, a stream/DSP
+# creation, measured balance gain, resolveAB/prepare or any FROZEN file.
+_dm = (ROOT / C / 'bassmidi_player.cpp').read_text()
+assert 'inline std::atomic<int> on{0};' in (ROOT / C / 'diag_minimal.h').read_text(), 'DIAG_MINIMAL: native default OFF'
+assert _dm.count('diag_minimal::') == 8 and _dm.count('dmHeadroom_') == 5, 'DIAG_MINIMAL: exactly the reviewed native gate sites (send CC log 2, render headroom 2 + 3 dmHeadroom_ blocks, role tap 2, measured balance headroom 2)'
+_send = _dm[_dm.index('bool BassMidiPlayer::send('):_dm.index('void BassMidiPlayer::logAudioPath')]
+assert _send.index('const bool sent = BASS_MIDI_StreamEvent(') < _send.index('diag_minimal::') and 'if (diag_minimal::active()) diag_minimal::skippedCcLog(); else' in _send, 'DIAG_MINIMAL: send() gates only the AUDIO CC line after the event'
+_lap2 = _dm[_dm.index('void BassMidiPlayer::logAudioPath'):_dm.index('void BassMidiPlayer::noteOff(')]
+assert 'diag_minimal' not in _lap2, 'DIAG_MINIMAL: the audio_path NOTE ON/OFF ledger is not gated (M3/M4 deferred)'
+_mb = _dm[_dm.index('void CALLBACK BassMidiPlayer::measuredBalanceTap'):_dm.index('void BassMidiPlayer::clearMeasuredBalance')]
+_ramp = '    if(buffer)static_cast<MeasuredBalance*>(user)->ramp.process(static_cast<float*>(buffer),length/sizeof(float));'
+assert _ramp in _mb and 'diag_minimal' not in _mb.split(_ramp)[0].splitlines()[-1], 'DIAG_MINIMAL: measured balance gain (ramp.process) is never gated'
+_rm = _dm[_dm.index('void BassMidiPlayer::updateRolePcmMeter'):_dm.index('void BassMidiPlayer::observeRolePcmNote')]
+assert 'diag_minimal' not in _rm, 'DIAG_MINIMAL: role meter stream / DSP attachment unchanged'
+_dmk = (ROOT / J / 'yamahaarranger/audio/PcmSessionControls.kt').read_text()
+assert 'object DiagMinimal {\n    @Volatile var on = false' in _dmk and 'if (port.playing()) { refusals.incrementAndGet(); return false }' in _dmk, 'DIAG_MINIMAL: default OFF, refused while playing'
+for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'style', J + 'yamahaarranger/style', J + 'chord'):
+    for _f in (ROOT / _d).rglob('*.kt'):
+        assert 'DiagMinimal' not in _f.read_text() and 'diag_minimal' not in _f.read_text(), 'DIAG_MINIMAL must not reach ' + str(_f)
+_tg = (ROOT / J / 'ui/DiagMinimalToggle.kt').read_text()
+assert 'OutlinedButton(enabled = !busy && !playing,' in _tg and 'label = status()' in _tg, 'DIAG_MINIMAL button: locked while playing, label read back from the real state'
+_ins = (ROOT / J / 'ui/Sf2StyleInspectorScreen.kt').read_text()
+assert _ins.count('DiagMinimalToggle(') == 1 and 'DiagMinimalToggle(playing = state.isPlaying, busy = exportBusy, status = viewModel::diagMinimalLabel, toggle = viewModel::toggleDiagMinimal,' in _ins, 'DIAG_MINIMAL button: one Inspector call site wired to the ViewModel'
+print('DIAG_MINIMAL GUARD PASS')

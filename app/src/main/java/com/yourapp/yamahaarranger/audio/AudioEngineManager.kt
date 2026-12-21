@@ -478,6 +478,9 @@ class AudioEngineManager @Inject constructor(
     }
     fun setPbProbesEnabled(enabled: Boolean) { bridge.nativePbSetEnabled(enabled); DebugLog.add("P-B0.1 PROBES " + if (enabled) "ON" else "OFF") }
     fun pbProbesEnabled(): Boolean = bridge.nativePbEnabled()
+    /** DIAG_MINIMAL: native observer gates (diag_minimal.h); driven only by DiagMinimal.set. */
+    fun setDiagMinimalNative(enabled: Boolean) = bridge.nativeSetDiagMinimal(enabled)
+    fun diagMinimalNative(): Boolean = bridge.nativeDiagMinimal()
     /** P-B1a EXPERIMENT: skip identical, still-verified Drum AB rebinds at section voice apply (default OFF = legacy). */
     fun setPb1aDrumBindCache(enabled: Boolean) { bridge.nativePb1aSetDrumBindCache(enabled); DebugLog.add("P-B1a DRUM BIND CACHE " + if (enabled) "ON" else "OFF") }
     fun pb1aDrumBindCache(): Boolean = bridge.nativePb1aDrumBindCache()
@@ -680,12 +683,14 @@ class AudioEngineManager @Inject constructor(
     // Named overload carries the Yamaha/CASM voice identity into BASSMIDI resolution.
     fun setChannelProgram(channel: Int, program: Int, bank: Int = 0, voiceName: String? = null) {
         pbRole() // P-B0.1
+        if (!DiagMinimal.on) // DIAG_MINIMAL: the log line is not built; the preset call below is unchanged
         DebugLog.traceAudio("PROGRAM ch=$channel bank=$bank program=$program voice=${voiceName ?: ""}")
         if (voiceName.isNullOrBlank()) {
             bridge.nativeSetChannelPreset(channel, bank, program)
         } else {
             bridge.nativeSetChannelPresetWithName(channel, bank, program, voiceName)
         }
+        if (!DiagMinimal.on) // DIAG_MINIMAL
         DebugLog.add("🎼 Ch$channel → prog=$program bank=$bank voice=${voiceName ?: "AUTO"}")
         if (channel in 0..3) {
             keyboardVoices[channel] = arrayOf(bank, program, voiceName ?: "", "")

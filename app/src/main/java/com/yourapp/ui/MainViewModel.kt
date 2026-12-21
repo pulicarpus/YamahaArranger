@@ -82,6 +82,7 @@ object DebugLog {
     }
     @Volatile private var longText: String = ""
     @JvmStatic fun add(msg: String) {
+        if (com.yourapp.yamahaarranger.audio.DiagMinimal.dropLog(msg)) return // DIAG_MINIMAL: HOT line dropped before timestamp, lock and retention
         val diagnostic = timing?.takeIf { it.active }
         val began = if (diagnostic != null) System.nanoTime() else 0L
         val formatter = timestamp.get()
@@ -2211,14 +2212,33 @@ class MainViewModel @Inject constructor(
     }
     fun togglePbProbes(): Boolean {
         if (arrangerBrain.state.value.isPlaying) return false
+        if (com.yourapp.yamahaarranger.audio.DiagMinimal.on) return false // DIAG_MINIMAL owns this toggle while ON
         audioEngine.setPbProbesEnabled(!audioEngine.pbProbesEnabled())
         return true
     }
     fun togglePaDiagnosticMode(): Boolean {
         if (arrangerBrain.state.value.isPlaying) return false
+        if (com.yourapp.yamahaarranger.audio.DiagMinimal.on) return false // DIAG_MINIMAL owns this toggle while ON
         audioEngine.setPaDiagnosticMode(if (audioEngine.paDiagnosticMode() == 1) 0 else 1)
         return true
     }
+    // DIAGNOSTICS_MINIMAL EXPERIMENT (Stage 1): one switch, refused while the Style plays; OFF restores the saved toggles.
+    // Temporary Inspector button: DiagMinimalToggle (Eksperimen row). Observer-only (see DiagMinimal in PcmSessionControls.kt).
+    private val diagMinimalPort = object : com.yourapp.yamahaarranger.audio.DiagMinimal.Port {
+        override fun playing() = arrangerBrain.state.value.isPlaying || uiState.value.isPlaying
+        override fun paMode() = audioEngine.paDiagnosticMode()
+        override fun setPaMode(mode: Int) = audioEngine.setPaDiagnosticMode(mode)
+        override fun pbProbes() = audioEngine.pbProbesEnabled()
+        override fun setPbProbes(enabled: Boolean) = audioEngine.setPbProbesEnabled(enabled)
+        override fun shadow() = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.enabled
+        override fun setShadow(enabled: Boolean) = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.setEnabled(enabled)
+        override fun setNative(enabled: Boolean) = audioEngine.setDiagMinimalNative(enabled)
+        override fun nativeOn() = audioEngine.diagMinimalNative()
+    }
+    fun setDiagMinimal(on: Boolean): Boolean = com.yourapp.yamahaarranger.audio.DiagMinimal.set(on, diagMinimalPort)
+    fun diagMinimalLabel(): String = com.yourapp.yamahaarranger.audio.DiagMinimal.status(diagMinimalPort)
+    fun toggleDiagMinimal(): Boolean = setDiagMinimal(!com.yourapp.yamahaarranger.audio.DiagMinimal.on)
+    fun r22ShadowEnabled(): Boolean = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.enabled
     fun drumABResolved():Boolean = audioEngine.drumABResolved
     fun setDrumABMode(resolved:Boolean):Boolean = !uiState.value.isPlaying && arrangerBrain.setDrumABMode(resolved)
     fun markPcmSession(): Long {

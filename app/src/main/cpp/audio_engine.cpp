@@ -1,5 +1,6 @@
 #include "pa_diag_mode.h" // P-A experiment
 #include "pb01_probe.h" // P-B0.1 targeted probes
+#include "diag_minimal.h" // DIAGNOSTICS_MINIMAL
 #include "pb1a_drum_bind_cache.h" // P-B1a experiment
 #include "audio_engine.h"
 #include <android/log.h>
@@ -498,6 +499,13 @@ std::string AudioEngine::latencyReport() {
     out << pa_mode::report();
     out << pb01::report();
     out << pb1a::report();
+    out << diag_minimal::report(); // DIAG_MINIMAL
+    { // DIAG_MINIMAL: one line with the native metrics the A/B/A run compares (same counters as LATENCY_NATIVE / LATENCY_OUTPUT_LIVE)
+        long xr = -1; if (auto stream = stream_) { const auto x = stream->getXRunCount(); const long base = latencyXrunBase_.load(); if (x && base >= 0) xr = long(x.value()) - base; }
+        out << "DIAG_METRICS_NATIVE callbacks=" << latency_probe::probe.callbacks.load() << " callbackBudgetUs=" << latency_probe::probe.budgetNs.load() / 1000
+            << " overBudget=" << latency_probe::probe.overBudget.load() << " over80pct=" << latency_probe::probe.overEightyPercent.load()
+            << " xrunsSinceReset=" << (xr >= 0 ? std::to_string(xr) : std::string("unavailable")) << "\n";
+    } // DIAG_MINIMAL
     return out.str();
 }
 
@@ -505,6 +513,7 @@ void AudioEngine::paResetCounters() {
     pa_mode::resetCounters();
     pb01::reset(); // P-B0.1: RESET LATENCY clears the targeted probes too
     pb1a::resetCounters(); // P-B1a
+    diag_minimal::resetCounters(); // DIAG_MINIMAL
     long base = -1;
     if (auto stream = stream_) { const auto xr = stream->getXRunCount(); if (xr) base = long(xr.value()); }
     latencyXrunBase_.store(base);

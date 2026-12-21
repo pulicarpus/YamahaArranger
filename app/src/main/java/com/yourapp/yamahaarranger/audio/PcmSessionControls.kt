@@ -131,6 +131,7 @@ object LatencyProbe {
     fun reset() {
         all.forEach { it.reset() }
         Pb02.reset() // P-B0.2
+        DiagMinimal.resetCounters() // DIAG_MINIMAL
         midiEventsIn.set(0); chordChanges.set(0); retargetNotes.set(0); retargetUnchanged.set(0); counterStartNs = System.nanoTime()
         ringN = 0; firstKeyNs = 0L; lastChordKeyNs = 0L; recognizedNs = 0L
     }
@@ -243,6 +244,20 @@ object LatencyProbe {
         Pb02.voiceEnd() // P-B0.2
         awaitingFirstNote = sectionBoundaryNs != 0L
     }
+    /** DIAG_MINIMAL: separate, named metrics for the A/B/A comparison; read from the existing stats only (nothing new is recorded). */
+    fun diagMetrics(): String = buildString {
+        fun m(tag: String, st: Stat) = appendLine("DIAG_METRICS_KOTLIN metric=$tag source=${st.name} count=${st.count()} meanUs=${st.meanUs()} " +
+            "p95UpperUs=${st.percentileUpperUs(0.95)} over32ms=${st.atLeast(7)} over64ms=${st.atLeast(8)} maxUs=${st.maxUs()}")
+        m("schedulerLateness_wake", schedulerWakeLateness)
+        m("schedulerLateness_dispatch", schedulerDispatchLateness)
+        m("mainFillTransition_requestToBoundary", sectionRequestToBoundary)
+        m("mainFillTransition_voiceApply", sectionApply)
+        m("mainFillTransition_boundaryToFirstNote", sectionBoundaryToFirstNote)
+        m("mainFillTransition_firstNoteLateness", firstNoteLateness)
+        m("chordRetarget_applyDuration", chordRetarget)
+        m("chordRetarget_lastKeyToDone", chordMidiToRetargetEnd)
+        appendLine("DIAG_METRICS_KOTLIN note=callback_overBudget_and_xrun_are_in_DIAG_METRICS_NATIVE")
+    }
     fun schedulerWake(nowNs: Long, targetNs: Long) { Pb02.wake(nowNs, targetNs) /* P-B0.2, default OFF */; if (enabled && nowNs >= targetNs) schedulerWakeLateness.record(nowNs - targetNs) }
     /** A style event is being dispatched under the lifecycle monitor. */
     fun styleEventDispatched(nowNs: Long, targetNs: Long, isNoteOn: Boolean) {
@@ -259,6 +274,8 @@ object LatencyProbe {
     }
 
     fun report(): String = buildString {
+        append(DiagMinimal.report()) // DIAG_MINIMAL (state + gate counters)
+        append(diagMetrics()) // DIAG_MINIMAL: the five A/B/A metrics in one block
         append(Pb02.report()) // P-B0.2 (one line "PB02 enabled=false" when OFF)
         appendLine("LATENCY_KOTLIN clock=System.nanoTime(=CLOCK_MONOTONIC) enabled=$enabled dispatch_is_not_audible_time=1")
         all.forEach { appendLine(it.line()) }
@@ -294,7 +311,7 @@ object NoteLogTuning {
     private val suppressedCount = java.util.concurrent.atomic.AtomicLong()
     val suppressed: Long get() = suppressedCount.get()
     /** true = skip this log line. */
-    fun skip(): Boolean { if (!lean) return false; suppressedCount.incrementAndGet(); return true }
+    fun skip(): Boolean { if (DiagMinimal.on) { DiagMinimal.noteLogSkipped(); return true }; if (!lean) return false; suppressedCount.incrementAndGet(); return true }
     fun resetCounter() = suppressedCount.set(0)
 }
 
@@ -450,4 +467,89 @@ object Pb02 {
     fun wake(nowNs: Long, targetNs: Long) { if (enabled) core.wake(nowNs, targetNs) }
     internal fun coreForTest(): Pb02Core = core
     fun report(): String = "PB02 enabled=$enabled (P-B0.2 scheduler lateness split; counters since RESET LATENCY or since enabled)\n" + (if (enabled) core.report() else "")
+}
+
+// ======================= DIAGNOSTICS_MINIMAL EXPERIMENT (Stage 1, observer only, default OFF) =======================
+/**
+ * One switch, refused while the Style plays. ON:
+ *  - NoteLogTuning.skip() returns true (per-note log lines are never built: MIDI IN, AudioEngineManager, ArrangerBrain RIGHT IN);
+ *  - DebugLog.add drops the pinned HOT per-event / per-transition prefixes before timestamp, lock and retention
+ *    (strings from FROZEN callers are still built by the caller: Stage 2 needs P1 approval);
+ *  - P-A = OPTIMIZED, P-B0.1 probes OFF, R2-2 shadow observe OFF (DrumKitShadowRuntime.prepare/resolveAB untouched);
+ *  - native: AUDIO CC log, role PCM meter tap body, headroom observers (diag_minimal.h).
+ * OFF restores exactly the P-A / P-B0.1 / shadow values saved when ON was set. LatencyProbe, Pb02, ChannelActivity,
+ * event ids, audio_path ledger (M3/M4 deferred) and every engine / MIDI OUT call are untouched.
+ */
+object DiagMinimal {
+    @Volatile var on = false
+        private set
+    /** What the switch drives; MainViewModel supplies the real one, tests a fake. */
+    interface Port {
+        fun playing(): Boolean
+        fun paMode(): Int
+        fun setPaMode(mode: Int)
+        fun pbProbes(): Boolean
+        fun setPbProbes(enabled: Boolean)
+        fun shadow(): Boolean
+        fun setShadow(enabled: Boolean)
+        fun setNative(enabled: Boolean)
+        fun nativeOn(): Boolean
+    }
+    private class Saved(val paMode: Int, val pbProbes: Boolean, val shadow: Boolean)
+    private var saved: Saved? = null
+    @Volatile private var port: Port? = null
+    private val droppedLogs = java.util.concurrent.atomic.AtomicLong()
+    private val noteLogs = java.util.concurrent.atomic.AtomicLong()
+    private val switches = java.util.concurrent.atomic.AtomicLong()
+    private val refusals = java.util.concurrent.atomic.AtomicLong()
+
+    /** Prefixes of log lines built per event / per chord / per section voice apply. Pinned by tests/rtdiag/DiagMinimalTest.kt. */
+    val HOT = arrayOf(
+        "STYLE PATH ", "STYLE NOTE MAP ", "STYLE INVENTORY ", "STYLE SUMMARY ",                  // StyleAudioPathDiagnostic
+        "🎻 STRING NOTE", "🎻 STRING REPLACE ", "🎼 CASM SELECT ", "🎹 RTR ", "ℹ RTR ", "🔇 SUPPRESS ", "  · style event src", // StyleSequencer dlog
+        "🎼 dst", "🎚 CASM AUDIO CACHE HIT ",                                                     // StyleSequencer voice apply rows
+        "🎹 LEFT IN ", "🎹 LEFT OFF ", "🎹 Chord release", "🎹 CHORD SETTLE ", "🎼 ACMP chord → ") // ArrangerBrain chord path
+
+    /** Switch; returns false (nothing changed) while playing. */
+    @Synchronized fun set(target: Boolean, port: Port): Boolean {
+        this.port = port
+        if (port.playing()) { refusals.incrementAndGet(); return false }
+        if (target == on) return true
+        if (target) {
+            saved = Saved(port.paMode(), port.pbProbes(), port.shadow())
+            port.setPaMode(1); port.setPbProbes(false); port.setShadow(false); port.setNative(true)
+            on = true
+        } else {
+            on = false
+            port.setNative(false)
+            saved?.let { port.setPaMode(it.paMode); port.setPbProbes(it.pbProbes); port.setShadow(it.shadow) }
+            saved = null
+        }
+        switches.incrementAndGet()
+        return true
+    }
+    /** DebugLog.add hook: true = drop this line (only while ON and only for a HOT prefix). */
+    @JvmStatic fun dropLog(msg: String): Boolean {
+        if (!on) return false
+        for (p in HOT) if (msg.startsWith(p)) { droppedLogs.incrementAndGet(); return true }
+        return false
+    }
+    /** UI label from the REAL state: OFF, ON, or ON (INCONSISTENT) when a driven toggle / the native flag does not match. */
+    fun status(port: Port): String {
+        val nat = port.nativeOn()
+        if (!on) return if (nat) "OFF (NATIVE ON!)" else "OFF"
+        return if (port.paMode() == 1 && !port.pbProbes() && !port.shadow() && nat) "ON" else "ON (INCONSISTENT)"
+    }
+    fun noteLogSkipped() { noteLogs.incrementAndGet() }
+    fun resetCounters() { droppedLogs.set(0); noteLogs.set(0) }
+    fun droppedLogCount(): Long = droppedLogs.get()
+    fun noteLogCount(): Long = noteLogs.get()
+    fun report(): String {
+        val p = port
+        val pa = p?.paMode(); val pb = p?.pbProbes(); val sh = p?.shadow(); val nat = p?.nativeOn()
+        val consistent = if (!on) "NA" else if (pa == 1 && pb == false && sh == false && nat == true) "1" else "0"
+        return "DIAG_MINIMAL on=$on consistent=$consistent paMode=${pa ?: "NA"} pb01=${pb ?: "NA"} r22Shadow=${sh ?: "NA"} native=${nat ?: "NA"} " +
+            "droppedHotLogLines=${droppedLogs.get()} skippedNoteLogLines=${noteLogs.get()} switches=${switches.get()} refusedWhilePlaying=${refusals.get()} " +
+            "ledger=KEPT(M3/M4 deferred) latencyProbe=${LatencyProbe.enabled} (counters since RESET LATENCY)\n"
+    }
 }

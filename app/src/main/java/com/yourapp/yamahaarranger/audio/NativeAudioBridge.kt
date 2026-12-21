@@ -25,6 +25,8 @@ class NativeAudioBridge @Inject constructor() {
     external fun nativePaReset()
     external fun nativePbSetEnabled(enabled: Boolean)
     external fun nativePbEnabled(): Boolean
+    external fun nativeSetDiagMinimal(enabled: Boolean)
+    external fun nativeDiagMinimal(): Boolean
     external fun nativePbSetThreadRole(role: Int)
     external fun nativePbVoiceWindow(start: Boolean, kotlinNs: Long)
     external fun nativePbChordWindow(start: Boolean, kotlinNs: Long, replacements: Long)

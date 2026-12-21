@@ -5,6 +5,7 @@
 #include "latency_probe.h"
 #include "pa_diag_mode.h" // P-A experiment
 #include "pb01_probe.h" // P-B0.1 targeted probes (observer only)
+#include "diag_minimal.h" // DIAGNOSTICS_MINIMAL (observer-only gates)
 #include "pb1a_drum_bind_cache.h" // P-B1a experiment (default OFF)
 #include "sf2_fingerprint.h"
 #include "onset_probe.h"
@@ -643,6 +644,7 @@ bool BassMidiPlayer::send(int channel, DWORD event, DWORD param) {
         int* tracked = event == MIDI_EVENT_VOLUME ? &d.cc7 : event == MIDI_EVENT_EXPRESSION ? &d.cc11 : nullptr;
         if (tracked && *tracked != static_cast<int>(param)) {
             *tracked = static_cast<int>(param);
+            if (diag_minimal::active()) diag_minimal::skippedCcLog(); else // DIAG_MINIMAL: tracking above stays; only the log line is skipped
             LOGI("AUDIO CC ch=%d cc=%d value=%u sent=1", channel,
                  event == MIDI_EVENT_VOLUME ? 7 : 11, static_cast<unsigned>(param));
         }
@@ -2407,8 +2409,12 @@ void BassMidiPlayer::render(float* out, int numFrames) {
 
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
+    const bool dmHeadroom_ = !diag_minimal::active(); // DIAG_MINIMAL: one load per callback for all headroom blocks
+    if (!dmHeadroom_) diag_minimal::skippedHeadroom(); // DIAG_MINIMAL
+    if (dmHeadroom_) { // DIAG_MINIMAL
     headroom_.begin(pcmDecode_.calls,pcmSamples_/2,fontMappingGeneration_);
     for(unsigned i=0;i<6;++i){rolePcmMeters_[i].blockPost={};auto& b=measuredBalance_[i];b.blockPre={};b.blockGainMin=b.blockGainMax=b.ramp.current;}
+    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
     const DWORD wanted =
@@ -2442,8 +2448,10 @@ void BassMidiPlayer::render(float* out, int numFrames) {
 
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
+    if (dmHeadroom_) { // DIAG_MINIMAL
     for(unsigned i=0;i<6;++i){const auto& b=measuredBalance_[i];headroom_.role(i,b.blockPre,rolePcmMeters_[i].blockPost,bool(b.dsp),b.blockGainMin,b.blockGainMax);}
     headroom_.current.parent.consume(out,numFrames*2);
+    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
     renderPercussion(out,numFrames);
@@ -2452,8 +2460,10 @@ void BassMidiPlayer::render(float* out, int numFrames) {
     if (probeEnter) latency_probe::probe.renderDone(probeEnter, probeLocked, latency_probe::now()); // LATENCY_PROBE
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
+    if (dmHeadroom_) { // DIAG_MINIMAL
     headroom_.finish(out,numFrames*2);
     pcmSession_.observe(headroom_.current.mix,headroom_.current.frame,fontMappingGeneration_);
+    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
 
@@ -2850,6 +2860,7 @@ void BassMidiPlayer::renderPercussion(float* out,int frames) {
 void CALLBACK BassMidiPlayer::rolePcmTap(HDSP,DWORD,void* buffer,DWORD length,void* user) {
     // BASS calls this during the parent's synchronous decode, under mutex_.
     // Channel streams are always float. Never call BASS, allocate, log, or write buffer.
+    if(diag_minimal::active()){diag_minimal::skippedTap();return;} // DIAG_MINIMAL: read-only body skipped; stream + DSP stay attached
     auto& meter=*static_cast<RolePcmMeter*>(user);
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
@@ -3056,13 +3067,16 @@ void CALLBACK BassMidiPlayer::measuredBalanceTap(HDSP,DWORD,void* buffer,DWORD l
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
     auto& b=*static_cast<MeasuredBalance*>(user);
+    if(!diag_minimal::active()) // DIAG_MINIMAL: headroom observation only; ramp.process below always runs
     if(buffer){b.blockPre.consume(static_cast<const float*>(buffer),length/sizeof(float));b.blockGainMin=std::min(b.blockGainMin,b.ramp.current);b.blockGainMax=std::max(b.blockGainMax,b.ramp.current);}
 #endif
 // HEADROOM_OBSERVER_END
     if(buffer)static_cast<MeasuredBalance*>(user)->ramp.process(static_cast<float*>(buffer),length/sizeof(float));
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
+    if(!diag_minimal::active()){ // DIAG_MINIMAL
     b.blockGainMin=std::min(b.blockGainMin,b.ramp.current);b.blockGainMax=std::max(b.blockGainMax,b.ramp.current);
+    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
 

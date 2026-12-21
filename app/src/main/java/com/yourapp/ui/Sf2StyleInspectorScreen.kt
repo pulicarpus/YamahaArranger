@@ -166,6 +166,12 @@ fun Sf2StyleInspectorDialog(
                         val ok = viewModel.togglePb02(); pb02Label = viewModel.pb02Label()
                         Toast.makeText(ctx, if (ok) "P-B0.2 sched split: $pb02Label" else "STOP the Style first", Toast.LENGTH_SHORT).show()
                     }) { Text("P-B0.2 SCHED SPLIT: $pb02Label") }
+                    // DIAGNOSTICS_MINIMAL Stage 1 (TEMPORARY experiment button): locked while playing; label = real state (DIAG_MINIMAL line in SAVE REPORT)
+                    DiagMinimalToggle(playing = state.isPlaying, busy = exportBusy, status = viewModel::diagMinimalLabel, toggle = viewModel::toggleDiagMinimal,
+                        onResult = { ok, label ->
+                            paLabel = viewModel.paDiagnosticModeLabel(); pbLabel = viewModel.pbProbesLabel(); r22Enabled = viewModel.r22ShadowEnabled()
+                            Toast.makeText(ctx, if (ok) "DIAG MINIMAL: $label" else "STOP the Style first", Toast.LENGTH_SHORT).show()
+                        })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(enabled = !state.isPlaying, onClick = { r22Enabled=!r22Enabled;viewModel.setR22ShadowEnabled(r22Enabled) }) { Text("R2-2 SHADOW ${if(r22Enabled) "ON" else "OFF"}") }

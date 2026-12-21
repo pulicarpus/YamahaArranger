@@ -36,6 +36,8 @@ sourceSets {
                 "com/yourapp/yamahaarranger/registration/RegistrationCodec.kt", "com/yourapp/yamahaarranger/registration/RegistrationModel.kt", "com/yourapp/yamahaarranger/audio/MixerConsoleState.kt",
                 "com/yourapp/ui/MetronomePanel.kt", "com/yourapp/yamahaarranger/audio/MetronomeModel.kt",
                 "com/yourapp/ui/E343ExperimentPanel.kt",
+                // DIAGNOSTICS_MINIMAL Stage 1: temporary Inspector button (pure Compose), tested by DiagMinimalToggleTest
+                "com/yourapp/ui/DiagMinimalToggle.kt",
                 "com/yourapp/ui/RotaryKnobMath.kt", "com/yourapp/ui/RotaryDataKnob.kt",
                 "com/yourapp/ui/SongPanel.kt", "com/yourapp/yamahaarranger/song/Smf.kt", "com/yourapp/yamahaarranger/song/SongTimeline.kt",
                 "com/yourapp/yamahaarranger/song/SongPlayer.kt", "com/yourapp/yamahaarranger/song/SongOutputs.kt", "com/yourapp/yamahaarranger/song/SongMixer.kt", "com/yourapp/ui/SongMixerPanel.kt",
