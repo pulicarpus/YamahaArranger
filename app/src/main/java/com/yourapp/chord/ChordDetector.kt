@@ -46,6 +46,8 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
     private val historyLimit = 10
     private var lastChord: DetectedChord? = null
     private var activeMode = initialMode
+    /** AI Fingered: last chord of two or more notes. The first finger of a new chord must not wipe it. */
+    private var aiPrevious: DetectedChord? = null
 
     init {
         ChordModeController.setMode(initialMode)
@@ -66,6 +68,7 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
 
         val detected = detectOn()
         if (detected != null) lastChord = detected
+        if (detected != null && heldNotes.map { it % 12 }.distinct().size > 1) aiPrevious = detected
         return detected
     }
 
@@ -80,6 +83,7 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
     fun reset() {
         heldNotes.clear()
         lastChord = null
+        aiPrevious = null
     }
 
     /** Snapshot of notes currently inside the ACMP/chord area. */
@@ -133,36 +137,70 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
         return detectFingeredOrNull() ?: fallbackRootChord()
     }
 
-    /** AI Fingered follows full ACMP analysis when enough notes are present.
-     * With fewer notes, it uses the previous chord as context. */
-    private fun detectAiFingered(): DetectedChord {
-        if (heldNotes.size >= 3) {
-            val acmp = AcmpChordAnalyzer.analyze(heldNotes)
-            if (acmp != null && acmp.confidence >= 0.99f) {
-                return DetectedChord(acmp.rootNote, acmp.bassNote, acmp.quality, acmp.displayName)
+    /**
+     * AI Fingered: like Fingered, but one or two notes are enough; two notes look at the previous chord on the same root.
+     * Rules: Yamaha's fingering tables, see diagnostics/AI_FINGERED_RESEARCH.md. The lowest note is always the bass.
+     * null = not a chord, the previous one stays.
+     */
+    private fun detectAiFingered(): DetectedChord? {
+        val bass = (heldNotes.minOrNull() ?: return null) % 12
+        val pcs = heldNotes.map { it % 12 }.toSet()
+        if (pcs.size == 1) return DetectedChord(bass, bass, ChordQuality.POWER5) // Yamaha "1+8"; nearest type without a third
+        if (pcs.size == 2) return aiTwoNotes(bass, pcs.first { it != bass })
+        // Same keys, two names (C6 / Am7, Cm7b5 / Ebm6): the chord whose root is the lowest note comes first
+        val onBass = pcs.map { (it - bass + 12) % 12 }.toSet()
+        ChordQuality.entries.firstOrNull { it.intervalsFromRoot.toSet() == onBass }?.let { return DetectedChord(bass, bass, it) }
+        val acmp = AcmpChordAnalyzer.analyze(heldNotes)
+        if (acmp != null && acmp.confidence >= 0.99f) {
+            // Yamaha: a minor sixth exists in root position only; its inversions are the half-diminished chord
+            if (acmp.quality == ChordQuality.MIN6) return DetectedChord((acmp.rootNote + 9) % 12, bass, ChordQuality.MIN7_FLAT5)
+            return DetectedChord(acmp.rootNote, acmp.bassNote, acmp.quality, acmp.displayName)
+        }
+        return aiOmittedTone(bass, pcs) ?: detectFingeredOrNull()
+    }
+
+    private fun aiTwoNotes(bass: Int, other: Int): DetectedChord {
+        val interval = (other - bass + 12) % 12
+        val root = if (interval in setOf(1, 2, 5, 8, 9)) other else bass          // the root is the upper note of an inversion
+        val before = aiPrevious?.takeIf { it.rootNote == root }?.quality
+        val tones = before?.intervalsFromRoot.orEmpty()
+        val minor = 3 in tones && 4 !in tones
+        val flat5 = 6 in tones && 7 !in tones
+        val quality = when (interval) {
+            4 -> if (before == ChordQuality.AUG) ChordQuality.AUG else ChordQuality.MAJOR
+            8 -> ChordQuality.MAJOR
+            3, 9 -> if (minor && flat5) ChordQuality.DIM else ChordQuality.MINOR
+            5 -> if (minor) ChordQuality.MINOR else ChordQuality.MAJOR
+            7 -> ChordQuality.POWER5
+            2, 10 -> when {
+                minor && flat5 -> ChordQuality.MIN7_FLAT5
+                minor -> ChordQuality.MIN7
+                flat5 -> ChordQuality.DOM7_FLAT5
+                else -> ChordQuality.DOM7
             }
-            return detectFingeredOrNull() ?: fallbackRootChord()
+            1, 11 -> if (minor) ChordQuality.MINOR else ChordQuality.MAJ7        // Yamaha "mM7": this app has no such type
+            else -> if (before == ChordQuality.DOM7_FLAT5) ChordQuality.DOM7_FLAT5 else ChordQuality.DIM
         }
+        return DetectedChord(root, bass, quality)
+    }
 
-        val previous = lastChord
-        val notes = heldNotes.sorted()
-        if (notes.isEmpty()) return previous ?: fallbackRootChord()
-
-        if (notes.size == 1) {
-            val notePc = notes[0] % 12
-            return DetectedChord(notePc, notePc, previous?.quality ?: ChordQuality.MAJOR)
+    /** Chords whose fifth (or third) Yamaha allows to be left out, with or without a ninth. */
+    private fun aiOmittedTone(bass: Int, pcs: Set<Int>): DetectedChord? {
+        for (root in listOf(bass) + (pcs - bass).sorted()) {
+            val rel = pcs.map { (it - root + 12) % 12 }.toSet() - 0
+            val core = rel - setOf(2, 7)
+            val quality = when {
+                core == setOf(4, 10) || rel == setOf(7, 10) -> ChordQuality.DOM7
+                core == setOf(3, 10) && (bass - root + 12) % 12 != 3 -> ChordQuality.MIN7
+                core == setOf(4, 11) || rel == setOf(7, 11) -> ChordQuality.MAJ7
+                core == setOf(3, 11) -> ChordQuality.MINOR
+                rel == setOf(7, 9) && root == bass -> ChordQuality.SIX
+                rel == setOf(2, 4, 9) && root == bass -> ChordQuality.SIX9
+                else -> null
+            }
+            if (quality != null) return DetectedChord(root, bass, quality)
         }
-
-        val fromPrevious = previous?.let { chord ->
-            val pcs = notes.map { it % 12 }.toSet()
-            val template = chord.quality.intervalsFromRoot.map { (chord.rootNote + it) % 12 }.toSet()
-            if (pcs.all { it in template }) {
-                DetectedChord(chord.rootNote, notes.min() % 12, chord.quality, chord.displayName)
-            } else null
-        }
-        return fromPrevious ?: AcmpChordAnalyzer.analyze(notes)?.let {
-            DetectedChord(it.rootNote, it.bassNote, it.quality, it.displayName)
-        } ?: fallbackRootChord()
+        return null
     }
 
     /** Legacy exact matcher kept as a fallback for ambiguous voicings. */

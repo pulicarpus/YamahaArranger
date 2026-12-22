@@ -1,0 +1,30 @@
+package com.yourapp.rtdiag
+
+import com.yourapp.yamahaarranger.arranger.ArrangerSection
+import com.yourapp.yamahaarranger.chord.ChordMode
+import com.yourapp.yamahaarranger.chord.ChordModeController
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+
+/** AI Fingered through the PRODUCTION chain with a real Style: two-note chords reach the Style, nothing hangs. HOST only. */
+class AiFingeredRtTest {
+    @After fun restore() = ChordModeController.setMode(ChordMode.MultiFinger)
+
+    @Test fun twoNoteChordsDriveTheStyle() {
+        val r = RtRig(true, 160)
+        try {
+            ChordModeController.setMode(ChordMode.AiFingered)
+            r.brain.setAcmpEnabled(true); r.brain.setLeftVoiceEnabled(false); r.brain.selectSection(ArrangerSection.MainB)
+            val labels = ArrayList<String>(); val basses = ArrayList<Set<Int>>()
+            fun chord(vararg n: Int) { n.forEach { r.noteOn(it) }; r.settle(120); labels += r.brain.state.value.currentChordLabel; val from = r.usbAll.size; r.settle(900)
+                basses += r.usbAll.toList().drop(from).filter { it.status == 0x9A && it.d2 > 0 }.map { it.d1 % 12 }.toSet(); n.forEach { r.noteOff(it) }; r.settle(30) }
+            chord(36, 40); r.brain.startStop(); r.settle(200)
+            chord(45, 48, 52); chord(36, 40); chord(35, 36); chord(34, 36); chord(33, 41); chord(32, 41); chord(31, 36); chord(36, 46)
+            println("RTDIAG AIFINGERED labels=$labels bassNotes=$basses")
+            assertEquals(listOf("C", "Am", "C", "CM7/B", "C7/Bb", "F/A", "Fm/G#", "C/G", "C7"), labels.map { it.replace("maj7", "M7").replace("Ab", "G#") })
+            r.brain.startStop(); r.settle(200)
+            assertEquals("no hanging melodic notes", 0, r.oracle.stuckOnChannels(10..15))
+        } finally { r.close() }
+    }
+}
