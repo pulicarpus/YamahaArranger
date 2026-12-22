@@ -185,7 +185,7 @@ jobs:
           set -euo pipefail
           python3 tools/test_rtdiag.py --out evidence/e343auto-hr2 --rosita --style tests/fixtures/hardrock2/HardRock2.S578.prs --style-name HardRock2.S578.prs --only com.yourapp.rtdiag.E343AutoMapRtTest,com.yourapp.rtdiag.E343MidiOutAuditTest,com.yourapp.rtdiag.MidiOutOctaveTest 2>&1 | tee evidence/e343auto-hr2.log
           python3 tools/test_rtdiag.py --out evidence/e343auto-ew2 --rosita --style tests/fixtures/englishwaltz2/EnglishWaltz2.S519.prs --style-name EnglishWaltz2.S519.prs --only com.yourapp.rtdiag.E343AutoMapRtTest 2>&1 | tee evidence/e343auto-ew2.log
-          python3 tools/test_rtdiag.py --out evidence/e343auto-rosita --rosita --only com.yourapp.rtdiag.E343AutoMapRtTest,com.yourapp.rtdiag.E343DanceKitRtTest 2>&1 | tee evidence/e343auto-rosita.log
+          python3 tools/test_rtdiag.py --out evidence/e343auto-rosita --rosita --only com.yourapp.rtdiag.E343AutoMapRtTest,com.yourapp.rtdiag.E343DanceKitRtTest,com.yourapp.rtdiag.MidiOutOnlyRtTest 2>&1 | tee evidence/e343auto-rosita.log
           grep -h "E343AUTO" evidence/e343auto-*/rtdiag.log || true
           for f in evidence/e343auto-*/rtdiag.log; do grep -q "^OK (" "$f" || { echo "FAILED: $f"; exit 1; }; done
       - name: DEVICE ROUTING V1 - MIDI IN / MIDI OUT routing on the production MidiInputManager + rules, native Oboe device id / disconnect flag / internal mute (host, mocks)

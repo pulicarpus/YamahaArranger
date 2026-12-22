@@ -37,7 +37,7 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
            'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
            # TRANSITION TAIL (diagnostics/TRANSITION_GAP_AUDIT.md): voice changes never cut sounding notes, never log under the synth mutex
-           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/rtdiag/E343DanceKitRtTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
+           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/rtdiag/E343DanceKitRtTest.kt', 'tests/rtdiag/MidiOutOnlyRtTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -73,7 +73,9 @@ if _p1:
     _without = ''.join(l for l in (ROOT / P1_FILE).read_text().splitlines(True) if l.strip() not in SECTION_STATE_LINES)
     assert hashlib.sha256(_without.encode()).hexdigest() == P1_BEFORE_SECTION_STATE_SHA256, 'SECTION STATE: something else in the P1 file changed'
 def removed(f): return [l[1:].strip() for l in git('diff', '-U0', BASE, '--', f).splitlines() if l.startswith('-') and not l.startswith('---')]
-AEM_ALLOWED = ['fun allNotesOff() { DebugLog.traceAudio("ALL_NOTES_OFF"); bridge.nativeAllNotesOff() }']   # V1C: + noteTap?.allStopped()
+AEM_ALLOWED = ['fun allNotesOff() { DebugLog.traceAudio("ALL_NOTES_OFF"); bridge.nativeAllNotesOff() }',
+               # MIDI OUT mode no longer plays Style NOTE ONs in the silenced synth: only this comment line is replaced
+               '/** OUTPUT MODE: true = BASSMIDI renders but its signal is silenced (mode MIDI OUT). Notes and controllers keep running. */']   # V1C: + noteTap?.allStopped()
 # E343 AUTO: the two router calls now go through e343Out (ORIGINAL returns its input unchanged)
 MIM_ALLOWED = ['fun setMixerControllers(channel: Int, pairs: IntArray) = mixerOutput.update(channel, pairs)', 'mixerOutput.program(channel, program, bankMsb, bankLsb)']
 # DIAGNOSTICS CLEANUP: the ONLY removals allowed beyond the lists above are the reviewed diagnostic lines, pinned as the SHA-256 of
@@ -175,6 +177,10 @@ assert eo.count('DANCE_NOTES = mapOf(32 to 31)') == 1 and eo.count('DANCE_NOTES'
 assert 'private const val DANCE_MSB = 127; private const val DANCE_LSB = 0; private const val DANCE_PROGRAM = 27 ' in eo and 'if (msb == DANCE_MSB && lsb == DANCE_LSB && program == DANCE_PROGRAM) danceKit(' in eo, 'E343 DANCE KIT: kit 127/0/28 only'
 assert 'if (channel !in 8..9 || note !in 0..127) return note' in eo and '?.takeIf { !manualDrumMap(channel) } ?: note' in eo, 'E343 DANCE KIT: Rhythm parts only, the user drum map wins'
 assert mim.count('e343Out.drumNote(') == 2 and 'e343Out.drumNote(channel, note, on = true)' in mim[mim.index('fun sendNoteOn('):mim.index('fun sendReleaseTime(')] and 'e343Out.drumNote(channel, note, on = false)' in mim[mim.index('fun sendNoteOff('):mim.index('fun sendRightPartSoundOff(')], 'E343 DANCE KIT: NOTE ON and NOTE OFF both translated'
+# MIDI OUT ONLY: Style NOTE ONs skip the synth only while it is silenced; the recorder still gets them; NOTE OFFs and keyboard notes are never skipped
+aem = (ROOT / J / 'yamahaarranger/audio/AudioEngineManager.kt').read_text()
+assert aem.count('skipSilentStyleNote(') == 3 and 'if (channel >= 4 && skipSilentStyleNote(channel, midiNote, velocity01)) return' in aem and 'if (skipSilentStyleNote(channel, note, velocity)) return' in aem, 'MIDI OUT ONLY: exactly two gated NOTE ON paths'
+assert 'if (!internalMuted || !soundFontLoaded) return false\n        noteTap?.noteOn(channel, note, velocity01)\n        return true' in aem, 'MIDI OUT ONLY: only while silenced, recorder kept'
 # DEVICE ROUTING V1: decisions are pure; MIDI OUT never redirected; Oboe error callback only flags (reopen happens off the audio thread)
 rt = (ROOT / J / 'yamahaarranger/routing/DeviceRouting.kt').read_text()
 assert 'import android' not in rt, 'routing rules must stay pure (JVM-tested)'

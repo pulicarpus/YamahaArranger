@@ -323,6 +323,7 @@ class AudioEngineManager @Inject constructor(
     }
 
     fun noteOnChannel(channel: Int, midiNote: Int, velocity01: Float) {
+        if (channel >= 4 && skipSilentStyleNote(channel, midiNote, velocity01)) return
         val probeEntry = System.nanoTime() // LATENCY_PROBE
         if (soundFontLoaded) {
             val probeStart = System.nanoTime() // LATENCY_PROBE
@@ -333,8 +334,19 @@ class AudioEngineManager @Inject constructor(
         } else noteOn(midiNote, velocity01)
     }
 
+    /**
+     * OUTPUT MODE MIDI OUT: a Style NOTE ON would only load the silenced synth, and the note for the external keyboard waits behind that load.
+     * The recorder still gets the note. NOTE OFFs always reach the synth, so a note that started before the mode change is released.
+     */
+    private fun skipSilentStyleNote(channel: Int, note: Int, velocity01: Float): Boolean {
+        if (!internalMuted || !soundFontLoaded) return false
+        noteTap?.noteOn(channel, note, velocity01)
+        return true
+    }
+
     fun noteOnStyleChannel(channel: Int, note: Int, velocity: Float, sourceChannel: Int,
         sourceNote: Int, styleBank: Int, tick: Long, id: Long, sampled: Boolean, chordId: Long = 0L, operation: Int = 0) {
+        if (skipSilentStyleNote(channel, note, velocity)) return
         if (soundFontLoaded) bridge.nativeSfNoteOnStyleChannel(channel, note, velocity,
             sourceChannel, sourceNote, styleBank, tick, id, sampled, chordId, operation)
         else {
@@ -554,7 +566,7 @@ class AudioEngineManager @Inject constructor(
         started
     } } }
 
-    /** OUTPUT MODE: true = BASSMIDI renders but its signal is silenced (mode MIDI OUT). Notes and controllers keep running. */
+    /** OUTPUT MODE: true = BASSMIDI renders but its signal is silenced (mode MIDI OUT). Style NOTE ONs are not played there; keyboard notes, NOTE OFFs and controllers keep running. */
     @Volatile var internalMuted: Boolean = false
         private set
     fun setInternalMuted(muted: Boolean) { internalMuted = muted; bridge.nativeSetInternalMuted(muted); DebugLog.add(if (muted) "🔇 INTERNAL (BASSMIDI) OFF" else "🔊 INTERNAL (BASSMIDI) ON") }
