@@ -1,7 +1,7 @@
 # AUDIT JEDA TRANSISI (Main A → Fill → Main B) DAN PERBAIKANNYA
 
 - **Branch:** `experiment/transition-tail` (dari `experiment/diag-cleanup` @ `0a27b21`). Tidak di-merge.
-- **P1 / FROZEN:** tidak disentuh (`StyleSequencer.kt` SHA-256 `240c4145…`).
+- **P1 / FROZEN:** §1–6 tanpa perubahan P1. §7 menambah 5 baris di `StyleSequencer.kt` dengan izin pengguna (SHA-256 baru `14ccf71b…`); file FROZEN lain tidak berubah.
 - **Label:** DEVICE = report Redmi Pad 2026-12-22; HOST = tes di komputer; BELUM DIUJI = belum ada bukti.
 
 ## 1. Penyebab yang terbukti
@@ -109,3 +109,24 @@ index 9ce4fb9..efbf008 100644
                          // R22_OBSERVE_DYNAMIC_BEGIN
                          if(drum && DrumKitShadowRuntime.active) DrumKitShadowRuntime.observe(section,destination,
 ```
+
+## 7. Perbaikan P1 (diizinkan pengguna 2026-12-22)
+
+`StyleSequencer.kt`: 5 baris ditambah, 0 dihapus.
+
+1. Program Change di tengah section dicatat di `appliedChannelStates` (kecuali voice di-pin atau kit diatur Drum AB).
+2. CC11 dimulai dari 127 saat voice section dipasang, sebelum CC11 milik section itu sendiri dibaca. Trim expression pengguna tetap berlaku.
+
+Guard mengunci kelima baris secara harfiah, hash file baru, **dan** hash P1 lama setelah kelima baris dibuang. Uji mutasi: baris tambahan atau baris yang hilang ditolak.
+
+| Uji (HOST) | Sebelum | Sesudah |
+|---|---|---|
+| `SectionStateResetTest` (Style sintetis) | voice 0 → 40, CC11 127 → 0 | 4/4 lulus |
+| 92 file PSR-910 | 20 file berselisih | 0 |
+| ROSITA / HardRock2 / EnglishWaltz2: not, MIDI OUT, voice | — | identik |
+| JVM 371, rtdiag 52 | lulus | lulus |
+| `FillNoteReleaseP1RtTest` ROSITA / HardRock2 | lulus | lulus tanpa beban; HardRock2 pernah gagal 2/5 (tes waktu) saat suite lain berjalan bersamaan |
+
+**Biaya:** pemasangan voice setelah START pada 92 file naik dari 664 ke 759, karena section yang tadinya salah kini dipulihkan.
+
+**Belum diuji di perangkat.** CC11 = 127 di setiap pindah section berdasar GM System On di SInt dan kutipan dokumen format Style, bukan pengukuran pada keyboard asli.

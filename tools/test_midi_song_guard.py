@@ -37,7 +37,7 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
            'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
            # TRANSITION TAIL (diagnostics/TRANSITION_GAP_AUDIT.md): voice changes never cut sounding notes, never log under the synth mutex
-           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
+           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -48,16 +48,30 @@ FROZEN = [J + 'yamahaarranger/arranger', J + 'arranger', J + 'style', J + 'yamah
 # P1 (experiment/e343-fill-note-release-p1): the ONLY change allowed inside FROZEN is the reviewed P1 block in StyleSequencer.kt
 # (release a naturally ended section's own notes at the boundary). Pinned twice: the exact added lines (no line removed) and the whole file.
 P1_FILE = J + 'yamahaarranger/arranger/StyleSequencer.kt'
-P1_FILE_SHA256 = '240c4145bfaf315f2b0f5875cd47f7d8cea9d0d640dd5163d0eb2be8358614a2'
+P1_FILE_SHA256 = '14ccf71bc95999a22380cde85127fd68ca7ec9a225118a96c6e602b5e0eec650'
+# SECTION STATE fix (diagnostics/TRANSITION_GAP_AUDIT.md, section 7; allowed by the user 2026-12-22): five added lines, pinned literally. Without them the
+# file must still be the reviewed P1 file.
+P1_BEFORE_SECTION_STATE_SHA256 = '240c4145bfaf315f2b0f5875cd47f7d8cea9d0d640dd5163d0eb2be8358614a2'
+SECTION_STATE_LINES = [
+    '// SECTION STATE: SInt carries GM System On (CC11 = 127); a fade-out of the previous section must not mute this one.',
+    'state.expression = 127',
+    '// SECTION STATE: remember the voice that is now live, or the next section skips the voice it needs as "already applied".',
+    'if(dynamicPin==null && !(drum && audioEngine.drumABResolved)) appliedChannelStates[destination]?.let {',
+    'appliedChannelStates[destination] = it.copy(program = program, bank = bank) }']
 P1_BLOCK_SHA256 = '420be0459a22253116976a22dc6f040ad2e0b5bf09575aff043fdd8fb91d5f10'
 assert not git('diff', BASE, '--', *FROZEN, ':(exclude)' + P1_FILE).strip(), 'Style engine / CASM / style parser / router / E343 / DATA CONTROL changed'
 _p1 = [l for l in git('diff', '-U0', BASE, '--', P1_FILE).splitlines() if l[:1] in '+-' and not l.startswith(('+++', '---'))]
 if _p1:
     import hashlib
     assert not [l for l in _p1 if l.startswith('-')], 'P1: StyleSequencer.kt may only gain the P1 block (a line was removed)'
-    _added = '\n'.join(l[1:].strip() for l in _p1)
+    _all = [l[1:].strip() for l in _p1]
+    assert [l for l in _all if l in SECTION_STATE_LINES] == SECTION_STATE_LINES, 'SECTION STATE: StyleSequencer.kt fix is not the reviewed one'
+    _p1 = [l for l in _all if l not in SECTION_STATE_LINES]
+    _added = '\n'.join(_p1)
     assert len(_p1) == 11 and hashlib.sha256(_added.encode()).hexdigest() == P1_BLOCK_SHA256, 'P1: StyleSequencer.kt delta is not the reviewed P1 block'
     assert hashlib.sha256((ROOT / P1_FILE).read_bytes()).hexdigest() == P1_FILE_SHA256, 'P1: StyleSequencer.kt differs from the reviewed P1 file'
+    _without = ''.join(l for l in (ROOT / P1_FILE).read_text().splitlines(True) if l.strip() not in SECTION_STATE_LINES)
+    assert hashlib.sha256(_without.encode()).hexdigest() == P1_BEFORE_SECTION_STATE_SHA256, 'SECTION STATE: something else in the P1 file changed'
 def removed(f): return [l[1:].strip() for l in git('diff', '-U0', BASE, '--', f).splitlines() if l.startswith('-') and not l.startswith('---')]
 AEM_ALLOWED = ['fun allNotesOff() { DebugLog.traceAudio("ALL_NOTES_OFF"); bridge.nativeAllNotesOff() }']   # V1C: + noteTap?.allStopped()
 # E343 AUTO: the two router calls now go through e343Out (ORIGINAL returns its input unchanged)

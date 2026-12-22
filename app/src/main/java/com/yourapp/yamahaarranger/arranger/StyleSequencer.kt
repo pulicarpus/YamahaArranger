@@ -1036,6 +1036,8 @@ class StyleSequencer(private val audioEngine: AudioEngineManager, private val mi
             val prog = override?.program ?: explicit?.program?.takeIf { it in 0..127 } ?: guessProgramFromVoiceName(c.voiceName)
             if (prog !in 0..127) return@forEach
             val state = mixerStates[destination]
+            // SECTION STATE: SInt carries GM System On (CC11 = 127); a fade-out of the previous section must not mute this one.
+            state.expression = 127
             sourcePart.events.filter { it.tick == 0 && it.isControlChange }.forEach { e ->
                 when (e.note) {
                     7 -> state.volume = e.velocity
@@ -1427,6 +1429,9 @@ class StyleSequencer(private val audioEngine: AudioEngineManager, private val mi
                             (styleBank ushr 7).takeIf { s.part.events.any { e->e.channel==s.event.channel && e.tick<=s.tick && e.isControlChange && e.note==0 } },
                             (styleBank and 127).takeIf { s.part.events.any { e->e.channel==s.event.channel && e.tick<=s.tick && e.isControlChange && e.note==32 } },program,"DYNAMIC_PC")
                         else audioEngine.setChannelProgram(destination, program, bank)
+                        // SECTION STATE: remember the voice that is now live, or the next section skips the voice it needs as "already applied".
+                        if(dynamicPin==null && !(drum && audioEngine.drumABResolved)) appliedChannelStates[destination]?.let {
+                            appliedChannelStates[destination] = it.copy(program = program, bank = bank) }
                         // R22_OBSERVE_DYNAMIC_BEGIN
                         if(drum && DrumKitShadowRuntime.active) DrumKitShadowRuntime.observe(section,destination,
                             (styleBank ushr 7).takeIf { s.part.events.any { e->e.channel==s.event.channel && e.tick<=s.tick && e.isControlChange && e.note==0 } },
