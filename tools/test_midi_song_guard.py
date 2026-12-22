@@ -36,7 +36,8 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            # DIAGNOSTICS CLEANUP (diagnostics/DIAGNOSTICS_CLEANUP.md): finished experiments removed; every removed line is pinned below
            'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
            'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
-           'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
+           # TRANSITION TAIL (diagnostics/TRANSITION_GAP_AUDIT.md): voice changes never cut sounding notes, never log under the synth mutex
+           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -193,3 +194,10 @@ assert 'init { com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.setEnabl
 _g = (ROOT / 'app/build.gradle.kts').read_text()
 assert 'arguments += listOf("-DYAMAHA_COMPATIBLE_PERCUSSION=ON") }' in _g and 'ROLE_PCM_METERS' not in _g, 'CLEANUP: device build keeps percussion lanes, drops the diagnostic PCM meters'
 print('DIAGNOSTICS CLEANUP GUARD PASS')
+# TRANSITION TAIL pins
+_t = (ROOT / C / 'bassmidi_player.cpp').read_text()
+_l = _t.splitlines()
+assert all('keepVoiceTails_ = false;' in _l[i - 1] for i, x in enumerate(_l) if 'BASS_MIDI_FontFree(' in x and not x.strip().startswith('//')), 'TRANSITION: kept mappings are dropped before every FontFree'
+for _f in ('void BassMidiPlayer::setChannelPreset(', 'bool BassMidiPlayer::bindDrumAB(', 'bool BassMidiPlayer::bindDrumManual('):
+    _b2 = _t[_t.index(_f):]; assert _b2.index('DeferredLog deferredLog_;') < _b2.index('lock(mutex_'), 'TRANSITION: the deferred log scope is declared before the lock'
+print('TRANSITION TAIL GUARD PASS')

@@ -39,12 +39,28 @@ extern JavaVM* g_jvm;
 extern jclass g_debugLogClass;
 extern jmethodID g_debugLogAddMethod;
 
+// TRANSITION: a voice change writes ~17 lines; each costs logcat + a JNI call. Written while the synth mutex is held they block the
+// audio callback at the section boundary. While a DeferredLog is open on this thread the lines are kept and written, in order, when it
+// closes. Declare it BEFORE the lock so that it closes after the lock is released.
+static void emitLog(const char* buf);
+static thread_local std::vector<std::string>* deferredLines = nullptr;
+struct DeferredLog {
+    std::vector<std::string> lines; bool owner;
+    DeferredLog() : owner(!deferredLines) { if (owner) deferredLines = &lines; }
+    ~DeferredLog() { if (!owner) return; deferredLines = nullptr; for (const auto& l : lines) emitLog(l.c_str()); }
+    DeferredLog(const DeferredLog&) = delete;
+    DeferredLog& operator=(const DeferredLog&) = delete;
+};
 static void uiLog(const char* fmt, ...) {
     char buf[1024];
     va_list args;
     va_start(args, fmt);
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
+    if (deferredLines) { deferredLines->emplace_back(buf); return; }
+    emitLog(buf);
+}
+static void emitLog(const char* buf) {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", buf);
     if (g_jvm && g_debugLogClass && g_debugLogAddMethod) {
         JNIEnv* env = nullptr;
@@ -143,6 +159,29 @@ bool BassMidiPlayer::ensureEngine() {
     }
 
     return true;
+}
+
+// TRANSITION: BASS_MIDI_StreamSetFonts stops every sounding note whose sample is no longer reachable through the new table. A style
+// channel usually reaches its voice only through its own (channel, bank, LSB, program) entry, so replacing that entry at a section change
+// cut held notes and release tails to silence. Keep the channel's previous entries: they serve only notes started on the old destination,
+// because the channel's CURRENT destination is never taken from here. Bounded per channel, newest first; dropped when fonts are reloaded.
+void BassMidiPlayer::appendVoiceTails(std::vector<BASS_MIDI_FONTEX2>& cfg) const {
+    if (!keepVoiceTails_) return;
+    std::array<int, 16> kept{};
+    const size_t current = cfg.size();
+    for (const auto& old : publishedFontMaps_) {
+        if (old.numchan != 1 || old.minchan < 4 || old.minchan > 15 || old.spreset < 0 || old.dpreset < 0) continue;
+        const int ch = static_cast<int>(old.minchan);
+        const auto& state = channels_[ch];
+        if (old.dbank == state.bankMsb && old.dbanklsb == state.bankLsb && old.dpreset == state.program) continue;
+        bool replaced = false;
+        for (size_t i = 0; i < current && !replaced; ++i)
+            replaced = cfg[i].numchan == 1 && cfg[i].minchan == old.minchan && cfg[i].dbank == old.dbank &&
+                cfg[i].dbanklsb == old.dbanklsb && cfg[i].dpreset == old.dpreset;
+        if (replaced || kept[ch] >= kVoiceTailsPerChannel) continue;
+        ++kept[ch];
+        cfg.push_back(old);
+    }
 }
 
 bool BassMidiPlayer::applyFonts() {
@@ -268,6 +307,7 @@ bool BassMidiPlayer::applyFonts() {
     }
     addResolvedChannelMappings();
     if (!validMelodicMappings) return false;
+    appendVoiceTails(cfg);
 
     if (drumFont_) {
         addDrumMapping(drumFont_, 127);
@@ -348,6 +388,7 @@ bool BassMidiPlayer::applyFonts() {
         return false;
     }
     publishedFontMaps_ = cfg;
+    keepVoiceTails_ = true;
     ++fontMappingGeneration_;
     LOGI("BASSMIDI FONTEX2 applied: entries=%u flags=%u",
          static_cast<unsigned>(count), static_cast<unsigned>(flags));
@@ -400,12 +441,14 @@ bool BassMidiPlayer::loadRole(const std::string& path, bool drum) {
         melodicZoneInventories_.clear(); noteZoneRows_.clear(); noteZoneLimit_=false;
         // Replacing the primary melody font invalidates any previous
         // secondary layer; the caller can attach a new controlled fallback.
+        keepVoiceTails_ = false; // TRANSITION: a font handle is freed
         for (const auto& secondary : secondaryMelodies_) BASS_MIDI_FontFree(secondary.font);
         secondaryMelodies_.clear();
         invalidateMelodicChannels();
         channelPins_ = {}; // font ids are about to change; callers re-pin after load
     }
     if (target) {
+        keepVoiceTails_ = false; // TRANSITION: a font handle is freed
         BASS_MIDI_FontFree(target);
         target = 0;
     }
@@ -454,6 +497,7 @@ bool BassMidiPlayer::loadRole(const std::string& path, bool drum) {
     refreshBrowserPresets();
     if (!applyFonts()) {
         invalidateMelodicChannels();
+        keepVoiceTails_ = false; // TRANSITION: a font handle is freed
         BASS_MIDI_FontFree(target);
         target = 0;
         refreshBrowserPresets();
@@ -530,6 +574,7 @@ bool BassMidiPlayer::loadMelodyFallback(const std::string& path, bool manualOnly
     refreshBrowserPresets();
     refreshMelodicChannels();
     if (!applyFonts()) {
+        keepVoiceTails_ = false; // TRANSITION: a font handle is freed
         BASS_MIDI_FontFree(secondaryMelodies_.back().font);
         secondaryMelodies_.pop_back();
         refreshBrowserPresets();
@@ -580,12 +625,15 @@ void BassMidiPlayer::unload() {
     }
 
     if (melodyFont_) {
+        keepVoiceTails_ = false; // TRANSITION: a font handle is freed
         BASS_MIDI_FontFree(melodyFont_);
         melodyFont_ = 0;
     }
+    keepVoiceTails_ = false; // TRANSITION: a font handle is freed
     for (const auto& secondary : secondaryMelodies_) BASS_MIDI_FontFree(secondary.font);
     secondaryMelodies_.clear();
     if (drumFont_) {
+        keepVoiceTails_ = false; // TRANSITION: a font handle is freed
         BASS_MIDI_FontFree(drumFont_);
         drumFont_ = 0;
     }
@@ -1255,6 +1303,7 @@ void BassMidiPlayer::allNotesOff() {
 }
 
 void BassMidiPlayer::setChannelPreset(int channel, int bank, int program, const std::string& voiceName) {
+    DeferredLog deferredLog_; // before the lock: its lines are written after the lock is released
     f12::SynthLock lock(mutex_,f12::Preset);
     latency_probe::Hold latencyHold_(latency_probe::HoldPreset);
     if (!ensureEngine()) return;
@@ -3063,6 +3112,7 @@ bool BassMidiPlayer::setDrumABMode(bool resolved) {
     drumABBindings_={};drumABResolved_=resolved;++drumABGeneration_;
     for(int ch=8;ch<=9;++ch){channels_[ch].initialized=false;drumSelections_[ch]={};}
     // Remove the exact maps even when returning to LEGACY.
+    keepVoiceTails_ = false; // TRANSITION: the drum routing mode changes; both routes were silenced above
     if(stream_)ok=applyFonts()&&ok;
     if(!ok){
         drumABResolved_=oldMode;drumABBindings_=oldBindings;
@@ -3072,6 +3122,7 @@ bool BassMidiPlayer::setDrumABMode(bool resolved) {
     return ok;
 }
 bool BassMidiPlayer::bindDrumAB(int ch,const std::string& pdta,int bank,int pc,const std::string& section) {
+    DeferredLog deferredLog_; // before the lock: its lines are written after the lock is released
     std::lock_guard<std::mutex> lock(mutex_);
     if(!drumABResolved_ || !stream_ || ch<8 || ch>9)return false;
     auto& b=drumABBindings_[ch-8];b={};b.section=section;
@@ -3109,6 +3160,7 @@ bool BassMidiPlayer::bindDrumAB(int ch,const std::string& pdta,int bank,int pc,c
 // bindDrumAB is intentionally not applied: the user chose this exact preset (font id + raw bank + program), and the
 // preset must exist in the loaded font. Readback verifies it; an unverified bind never sounds (same rule as R2-3).
 bool BassMidiPlayer::bindDrumManual(int ch, uint64_t fontId, int bank, int pc, const std::string& section) {
+    DeferredLog deferredLog_; // before the lock: its lines are written after the lock is released
     std::lock_guard<std::mutex> lock(mutex_);
     if(!drumABResolved_ || !stream_ || ch<8 || ch>9)return false;
     auto& b=drumABBindings_[ch-8];b={};b.section=section;

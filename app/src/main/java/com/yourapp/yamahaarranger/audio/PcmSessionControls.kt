@@ -305,6 +305,8 @@ object HotLogFilter {
         "STYLE PATH ", "STYLE NOTE MAP ", "STYLE INVENTORY ", "STYLE SUMMARY ",                  // StyleAudioPathDiagnostic
         "🎻 STRING NOTE", "🎻 STRING REPLACE ", "🎼 CASM SELECT ", "🎹 RTR ", "ℹ RTR ", "🔇 SUPPRESS ", "  · style event src", // StyleSequencer dlog
         "🎼 dst", "🎚 CASM AUDIO CACHE HIT ",                                                     // StyleSequencer voice apply rows
+        "VOICE REQUEST ", "VOICE POOL ", "VOICE CANDIDATE ", "VOICE MAP ch=", "SET PRESET ", "BASSMIDI preload ",       // native voice change (~17 lines each);
+        "BASSMIDI FONTEX2 ", "BASSMIDI fonts applied", "BASSMIDI normalized melody ", "BASSMIDI secondary ",         // VOICE FINAL SELECT / RESOLVE stay
         "🎹 LEFT IN ", "🎹 LEFT OFF ", "🎹 Chord release", "🎹 CHORD SETTLE ", "🎼 ACMP chord → ") // ArrangerBrain chord path
     @JvmStatic fun drop(msg: String): Boolean { for (p in HOT) if (msg.startsWith(p)) return true; return false }
 }

@@ -195,6 +195,10 @@ private:
     bool applyFonts();
     bool publishedFontTableIntact() const;
     std::vector<BASS_MIDI_FONTEX2> publishedFontMaps_;
+    // TRANSITION: previous channel-specific mappings kept so that sounding notes survive a voice change (see appendVoiceTails)
+    static constexpr int kVoiceTailsPerChannel = 6;
+    bool keepVoiceTails_ = false;
+    void appendVoiceTails(std::vector<BASS_MIDI_FONTEX2>& cfg) const;
     struct PartPresence {
         uint64_t attempts=0, sent=0, familyOrMapRejected=0, engineUnavailable=0, sendFailed=0, zeroController=0, presetMapFailures=0;
         int lastKey=-1, lastVelocity=-1;
