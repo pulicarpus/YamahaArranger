@@ -37,7 +37,7 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
            'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
            # TRANSITION TAIL (diagnostics/TRANSITION_GAP_AUDIT.md): voice changes never cut sounding notes, never log under the synth mutex
-           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
+           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))

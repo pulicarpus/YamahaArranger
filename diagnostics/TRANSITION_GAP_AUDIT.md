@@ -64,3 +64,48 @@ Panggilan ganti preset setelah start, Main A → Fill → Main B → Fill → Ma
 2. **Main → Fill: voice dipasang setelah garis birama lewat** (DEVICE: not pertama terlambat rata-rata 40 ms, maks 81 ms, pada setelan diagnostik lama). Perbaikan ini mengurangi biayanya, tetapi urutannya ada di `StyleSequencer.kt` (P1), jadi butuh izin.
 3. **BELUM DIUJI, dari membaca kode P1:** program change di tengah section tidak memperbarui cache voice, sehingga section berikutnya bisa memakai voice yang salah. Ketiga Style yang tersedia tidak punya program change di tengah section.
 4. Voice keyboard (RIGHT / LEFT) tidak memakai mekanisme ini; not yang ditahan saat voice keyboard diganti tetap terpotong.
+
+## 6. Uji dengan paket Style PSR-910 (1355 file, tidak dimasukkan ke Git)
+
+Alat: `tests/rtdiag/StyleLibraryTransitionTest.kt` (rantai produksi, synth tiruan; daftar TSV lewat `STYLE_LIB_LIST`). HOST saja.
+
+**Koreksi §1.** Paket ini mengubah ukuran masalahnya:
+
+| | Hasil |
+|---|---|
+| Style yang voice-nya berganti antar Main/Fill, jadi berisiko not terpotong (A) | 34 dari 1355 (survei file) |
+| Style yang memasang ulang voice saat pindah section, jadi terkena log di dalam lock (B) | 63 dari 100 acak; 18 dari 100 memasang ≥ 2 sekaligus, paling banyak 6 |
+
+P1 memasang ulang voice juga ketika hanya volume / pan / expression yang berubah.
+
+**Not hilang:** 92 Style (52 dicurigai + 40 acak), ±55.500 not birama pertama. Selisih not hanya muncul sekali-sekali saat komputer sibuk (ChaChaCha1, BroadwayBallad1, PopBossa5) dan tidak terulang saat diulang. Five-Four3 (5/4) berselisih karena tes memakai 4/4.
+
+**Dua bug baru di P1, terbukti di rantai produksi (20 dari 92 file, termasuk salinan ganda):**
+
+1. *Voice salah.* Program Change di tengah section tidak memperbarui `appliedChannelStates`, sehingga section berikutnya mengira voice-nya sudah benar. Contoh: 70'sTVTheme1, OrchestralBolero1/2, OrchestralMarch1, VienneseWaltz3, EpicBallad.
+2. *Suara terlalu pelan atau bisu.* CC11 terakhir section lama terbawa ke section yang tidak menulis CC11. Contoh: ChartPop (strings 127 → 0, bisu), Sci-fiMarch1/2 (127 → 37), 40'sBigBand1/2 (127 → 50). Semua 1355 file memuat GM System On di SInt, yang mengembalikan CC11 ke 127. Bahwa SInt dijalankan di setiap pindah section berasal dari kutipan di §4, belum diuji pada keyboard asli.
+
+**Percobaan perbaikan di worktree sementara (TIDAK di-commit ke P1, menunggu izin):** 20 file → 0 pada daftar yang sama.
+
+```diff
+diff --git a/app/src/main/java/com/yourapp/yamahaarranger/arranger/StyleSequencer.kt b/app/src/main/java/com/yourapp/yamahaarranger/arranger/StyleSequencer.kt
+index 9ce4fb9..efbf008 100644
+--- a/app/src/main/java/com/yourapp/yamahaarranger/arranger/StyleSequencer.kt
++++ b/app/src/main/java/com/yourapp/yamahaarranger/arranger/StyleSequencer.kt
+@@ -1037,4 +1037,5 @@ class StyleSequencer(private val audioEngine: AudioEngineManager, private val mi
+             if (prog !in 0..127) return@forEach
+             val state = mixerStates[destination]
++            state.expression = 127 // SInt GM System On
+             sourcePart.events.filter { it.tick == 0 && it.isControlChange }.forEach { e ->
+                 when (e.note) {
+@@ -1427,5 +1428,8 @@ class StyleSequencer(private val audioEngine: AudioEngineManager, private val mi
+                             (styleBank ushr 7).takeIf { s.part.events.any { e->e.channel==s.event.channel && e.tick<=s.tick && e.isControlChange && e.note==0 } },
+                             (styleBank and 127).takeIf { s.part.events.any { e->e.channel==s.event.channel && e.tick<=s.tick && e.isControlChange && e.note==32 } },program,"DYNAMIC_PC")
+-                        else audioEngine.setChannelProgram(destination, program, bank)
++                        else {
++                            audioEngine.setChannelProgram(destination, program, bank)
++                            appliedChannelStates[destination]?.let { appliedChannelStates[destination] = it.copy(program = program, bank = bank) }
++                        }
+                         // R22_OBSERVE_DYNAMIC_BEGIN
+                         if(drum && DrumKitShadowRuntime.active) DrumKitShadowRuntime.observe(section,destination,
+```
