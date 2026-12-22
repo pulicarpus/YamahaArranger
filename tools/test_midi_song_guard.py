@@ -37,7 +37,7 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
            'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
            # TRANSITION TAIL (diagnostics/TRANSITION_GAP_AUDIT.md): voice changes never cut sounding notes, never log under the synth mutex
-           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
+           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/rtdiag/E343DanceKitRtTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -170,6 +170,11 @@ for bad in ['audioEngine', 'nativeS', 'noteOn(', 'setChannelProgram', 'SysEx', '
 for n in ['E343_VOICES.tsv', 'E343_DRUMKITS.tsv']:
     assert (ROOT / 'app/src/main/assets/e343' / n).read_bytes() == (ROOT / 'docs/yamaha' / n).read_bytes(), n + ' asset differs from docs/yamaha'
 assert 'val out = e343Out.voice(channel, program, bankMsb, bankLsb)' in mim and 'mixerOutput.update(channel, e343Out.controllers(channel, pairs))' in mim, 'E343 OUT wiring'
+# E343 DANCE KIT: the only automatic note replacement is note 32 -> 31 of kit 127/0/28, on Rhythm 1/2, on MIDI OUT, never over a drum map made by the user
+assert eo.count('DANCE_NOTES = mapOf(32 to 31)') == 1 and eo.count('DANCE_NOTES') == 2 and eo.count('noteMap: Map<Int, Int> = emptyMap()') == 1 and eo.count('noteMap') == 3 and eo.count('cov.warnings, shift)') == 1, 'E343 DANCE KIT: one pinned note replacement'
+assert 'private const val DANCE_MSB = 127; private const val DANCE_LSB = 0; private const val DANCE_PROGRAM = 27 ' in eo and 'if (msb == DANCE_MSB && lsb == DANCE_LSB && program == DANCE_PROGRAM) danceKit(' in eo, 'E343 DANCE KIT: kit 127/0/28 only'
+assert 'if (channel !in 8..9 || note !in 0..127) return note' in eo and '?.takeIf { !manualDrumMap(channel) } ?: note' in eo, 'E343 DANCE KIT: Rhythm parts only, the user drum map wins'
+assert mim.count('e343Out.drumNote(') == 2 and 'e343Out.drumNote(channel, note, on = true)' in mim[mim.index('fun sendNoteOn('):mim.index('fun sendReleaseTime(')] and 'e343Out.drumNote(channel, note, on = false)' in mim[mim.index('fun sendNoteOff('):mim.index('fun sendRightPartSoundOff(')], 'E343 DANCE KIT: NOTE ON and NOTE OFF both translated'
 # DEVICE ROUTING V1: decisions are pure; MIDI OUT never redirected; Oboe error callback only flags (reopen happens off the audio thread)
 rt = (ROOT / J / 'yamahaarranger/routing/DeviceRouting.kt').read_text()
 assert 'import android' not in rt, 'routing rules must stay pure (JVM-tested)'

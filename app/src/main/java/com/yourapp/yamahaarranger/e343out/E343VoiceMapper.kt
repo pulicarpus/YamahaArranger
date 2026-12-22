@@ -34,7 +34,9 @@ class E343PartUsage {
 
 data class E343VoiceDecision(
     val channel: Int, val msb: Int, val lsb: Int, val program: Int, val requestName: String, val drum: Boolean,
-    val status: E343MapStatus, val target: E343Voice?, val family: E343Family?, val reason: String, val warnings: List<String> = emptyList()
+    val status: E343MapStatus, val target: E343Voice?, val family: E343Family?, val reason: String, val warnings: List<String> = emptyList(),
+    /** MIDI OUT note replacements that belong to this kit substitution (Style note -> E343 note); empty for everything else. */
+    val noteMap: Map<Int, Int> = emptyMap()
 ) {
     val outMsb: Int get() = if (status == E343MapStatus.AUTO_MAPPED || status == E343MapStatus.ROLE_FALLBACK) target!!.msb else msb
     val outLsb: Int get() = if (status == E343MapStatus.AUTO_MAPPED || status == E343MapStatus.ROLE_FALLBACK) target!!.lsb else lsb
@@ -199,6 +201,7 @@ class E343VoiceMapper(private val catalog: E343Catalog) {
             return E343VoiceDecision(channel, msb, lsb, program, name, true, E343MapStatus.ORIGINAL_COMPATIBLE, exact, E343Family.DRUM,
                 "E343 kit '${exact.name}'; ${cov.text}", cov.warnings)
         }
+        if (msb == DANCE_MSB && lsb == DANCE_LSB && program == DANCE_PROGRAM) danceKit(channel, name, notes)?.let { return it }
         val byName = kitRules.firstOrNull { it.pattern.containsMatchIn(name) }?.let { catalog.byName(it.target) }
         val byProgram = if (msb == 127) catalog.kits.firstOrNull { it.msb == 127 && it.program == program } else null
         val kit = byName ?: byProgram ?: catalog.byName("Standard Kit 1")!!
@@ -209,6 +212,21 @@ class E343VoiceMapper(private val catalog: E343Catalog) {
                 "kit $msb/$lsb/${program + 1} is not an E343 kit; candidate '${kit.name}' ($why) covers only ${cov.text}; the Style request is sent unchanged", cov.warnings)
         return E343VoiceDecision(channel, msb, lsb, program, name, true, E343MapStatus.AUTO_MAPPED, kit, E343Family.DRUM,
             "kit $msb/$lsb/${program + 1} is not an E343 kit; $why -> ${kit.name}; note audit: ${cov.text}", cov.warnings)
+    }
+
+    /**
+     * Yamaha arranger DanceKit (127/0/28 in the PSR-S970, PSR-S910 and Tyros4 Data Lists) is the E343 Dance Kit (127/0/113): same name, other number.
+     * Note 32 is "Snare Dance 1" there but "Sticks" on the E343, so it goes to the E343 kit's snare on note 31. No other note or kit is changed.
+     */
+    private fun danceKit(channel: Int, name: String, notes: Map<Int, Int>): E343VoiceDecision? {
+        val kit = catalog.byName("Dance Kit") ?: return null
+        val table = catalog.kitNotes(kit)
+        val shift = DANCE_NOTES.filter { (from, to) -> to in table && (notes.isEmpty() || from in notes) }
+        val cov = coverage(kit, notes)
+        if (cov.fraction < MIN_KIT_COVERAGE) return null
+        return E343VoiceDecision(channel, DANCE_MSB, DANCE_LSB, DANCE_PROGRAM, name, true, E343MapStatus.AUTO_MAPPED, kit, E343Family.DRUM,
+            "Yamaha DanceKit 127/0/28 -> ${kit.name}" + shift.entries.joinToString("") { "; note ${it.key} (snare on the Style's kit, '${table[it.key]}' here) -> ${it.value} '${table[it.value]}'" } +
+                "; note audit: ${cov.text}", cov.warnings, shift)
     }
 
     class Coverage(val fraction: Double, val text: String, val warnings: List<String>)
@@ -228,5 +246,9 @@ class E343VoiceMapper(private val catalog: E343Catalog) {
     /** "16 Whip Slap" style list of what each Style drum note plays in a kit. */
     fun kitNoteNames(kit: E343Voice, notes: Collection<Int>): String { val t = catalog.kitNotes(kit); return notes.sorted().joinToString(", ") { "$it ${t[it] ?: "(silent)"}" } }
 
-    companion object { const val MIN_KIT_COVERAGE = 0.9 }
+    companion object {
+        const val MIN_KIT_COVERAGE = 0.9
+        private const val DANCE_MSB = 127; private const val DANCE_LSB = 0; private const val DANCE_PROGRAM = 27   // printed as 28 (1-128)
+        private val DANCE_NOTES = mapOf(32 to 31)
+    }
 }

@@ -237,6 +237,7 @@ class MidiInputManager @Inject constructor(@ApplicationContext private val conte
     fun sendNoteOn(channel: Int, note: Int, velocity: Int) {
         if (channel !in 0..15) return
         ChannelActivity.noteOn(ChannelActivity.Source.NOTES, channel, velocity) // Mixer indicator only; nothing is sent or changed
+        @Suppress("NAME_SHADOWING") val note = e343Out.drumNote(channel, note, on = true) // unchanged unless AUTO E343 replaced the kit
         mixerOutput.noteOn(channel, note, velocity)
     }
 
@@ -255,6 +256,7 @@ class MidiInputManager @Inject constructor(@ApplicationContext private val conte
 
     fun sendNoteOff(channel: Int, note: Int) {
         if (channel !in 0..15) return
+        @Suppress("NAME_SHADOWING") val note = e343Out.drumNote(channel, note, on = false)
         mixerOutput.noteOff(channel, note)
     }
 

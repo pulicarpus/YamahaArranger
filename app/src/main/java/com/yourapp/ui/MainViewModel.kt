@@ -1938,6 +1938,7 @@ class MainViewModel @Inject constructor(
     init {
         midiInputManager.e343Out.mixerSlider = { ch -> _voiceAssignments.value.firstOrNull { it.channel == ch }?.styleVolume ?: 127 }
         midiInputManager.e343Out.manualVoiceLookup = ::e343ManualVoices
+        midiInputManager.e343Out.manualDrumMap = { ch -> currentOverrides?.drumMaps?.any { it.channel == ch && it.output == com.yourapp.yamahaarranger.style.DrumOutput.MIDI_OUT } == true }
         viewModelScope.launch(Dispatchers.IO) {
             val saved = try { java.nio.file.Files.readAllLines(contentResolver.e343OutModeFile()).firstOrNull()?.trim() } catch (_: Exception) { null }
             val mode = com.yourapp.yamahaarranger.e343out.E343OutMode.entries.firstOrNull { it.name == saved } ?: com.yourapp.yamahaarranger.e343out.E343OutMode.ORIGINAL

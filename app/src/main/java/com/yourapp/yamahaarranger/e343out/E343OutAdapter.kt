@@ -9,11 +9,12 @@ enum class E343OutMode(val label: String) {
 
 /**
  * MIDI OUT only adapter between the Style engine and the MIDI OUT router (MidiMixerOutput). It never touches the internal synthesizer, the Style data,
- * CASM/NTT, note events or velocities. Style destination channels 8..15 only; keyboard parts (0..3), the Song player and every other path pass unchanged.
+ * CASM/NTT, note timing or velocities. Style destination channels 8..15 only; keyboard parts (0..3), the Song player and every other path pass unchanged.
  *
  * Voice priority: manual EXTERNAL MIDI OUT voice saved in the Style profile > AUTO E343 mapping > the Style's own request when it is already in the E343 list.
  * Volume priority (AUTO E343 + BALANCE): manual MIDI OUT trim saved per Style > Mixer slider moved by the user (then no automatic trim on that part) > auto trim.
- * Only CC7 is scaled; CC10/11/91/93 and every note pass through. In ORIGINAL mode every call returns its input unchanged (same array instance).
+ * Only CC7 is scaled; CC10/11/91/93 pass through. Notes pass through except the replacements of a kit substitution (E343VoiceDecision.noteMap) on Rhythm 1/2;
+ * a MIDI OUT drum map made by the user on that part switches them off. In ORIGINAL mode every call returns its input unchanged (same array instance).
  *
  * [sendProgram] and [sendControllers] re-send to the router when the mode or plan changes; the router itself skips values the module already holds.
  */
@@ -30,6 +31,9 @@ class E343OutAdapter(
     @Volatile var manualVoiceLookup: ((Int) -> Set<Triple<Int, Int, Int>>)? = null
     /** Mixer slider value per channel (127 = untouched); supplied by the app. */
     @Volatile var mixerSlider: (Int) -> Int = { 127 }
+    /** True when the user has a MIDI OUT drum map on this Rhythm part: then no automatic note replacement. Supplied by the app. */
+    @Volatile var manualDrumMap: (Int) -> Boolean = { false }
+    private val sentDrumNote = Array(2) { IntArray(128) { it } }   // Rhythm 1/2: note number the last NOTE ON was sent with
     private val rawRequest = arrayOfNulls<IntArray>(16)      // program, msb, lsb as the Style asked
     private val lastDecision = arrayOfNulls<E343VoiceDecision>(16)
     private val rawCc7 = IntArray(16) { -1 }
@@ -81,6 +85,16 @@ class E343OutAdapter(
         plan.decision(channel, msb, lsb, program)?.let { return it }
         val m = mapper ?: return null
         return m.map(channel, msb, lsb, program, plan.names[channel].orEmpty(), msb >= 126, plan.usage[channel])
+    }
+
+    /** Rhythm 1/2 note number for MIDI OUT. A NOTE OFF ([on] = false) uses the number its NOTE ON was sent with. Every other channel is unchanged. */
+    fun drumNote(channel: Int, note: Int, on: Boolean): Int {
+        if (channel !in 8..9 || note !in 0..127) return note
+        return synchronized(this) {
+            val sent = sentDrumNote[channel - 8]
+            if (on) sent[note] = lastDecision[channel]?.noteMap?.get(note)?.takeIf { !manualDrumMap(channel) } ?: note
+            sent[note]
+        }
     }
 
     /** Effective trim of one part now, with its source. */

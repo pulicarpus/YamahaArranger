@@ -145,3 +145,19 @@ Commit pertama `848e1bb` gagal dikompilasi di CI karena tiga hal, semuanya diper
 6. **Koreksi manual:** tombol −10/−3/+3/+10 per part, lalu **SAVE MANUAL TRIMS TO STYLE**. Muat ulang Style dan pastikan trim kembali.
 7. **WRITE REPORT TO LOG** → kirim log. Catat part yang bunyinya tidak cocok, terutama drum nada 13–22 dan Guitar.
 8. **Regresi:** Recorder FULL ARRANGER V1C.1 (rekam → LOAD TAKE), Song Player, SHORT_GATE, RIGHT.
+
+## Dance Kit correction (experiment/transition-tail)
+
+**Finding.** Yamaha arranger Styles ask for DanceKit as 127/0/28 (PSR-S970, PSR-S910 and Tyros4 Data Lists). The PSR-E343 has a Dance Kit at 127/0/113 (Owner's Manual kit table) and does
+not list number 28. AUTO E343 chose Standard Kit 1 for 86 of the 98 library requests, Electronic Kit for 9 and Dance Kit for 3, because it went by the part's name.
+
+**Change (AUTO E343 modes only, MIDI OUT only).** 127/0/28 -> Dance Kit 127/0/113. Note 32 ("Snare Dance 1" on the S970, "Sticks" on the E343) -> 31 ("AnSD Snappy"), on Rhythm 1/2 only.
+A NOTE OFF uses the number of its NOTE ON. A MIDI OUT drum map made by the user on that part switches the replacement off. ORIGINAL (default) and the internal sound are unchanged.
+
+**Effect on other Styles (HOST, production planner, 1355 Styles, before vs after).** 10253 voice decisions: 95 changed, in 87 Styles, all of them requests for 127/0/28; 0 other decisions and
+0 balance trims changed. In the 88 Styles that request the kit (47860 drum hits) no note that sounds in Standard Kit 1 becomes silent.
+
+**Not exact.** Notes 78/79 are "Dance Breath 1/2" on the S970 and Scratch Push/Pull in the E343 Dance Kit; note 26 is "Vinyl Noise" there and "Brush Swirl" here. These are not changed.
+
+**Not proven.** What the E343 plays when it receives number 28 (ORIGINAL mode), and how the result sounds on a real PSR-E343.
+Tests: `tests/rtdiag/E343DanceKitRtTest.kt`.
