@@ -11,9 +11,6 @@ import java.io.File
 object StyleTsv {
     fun load(): ParsedStyle? {
         val path = System.getenv("SGAP_STYLE_TSV") ?: System.getenv("ROSITA_TSV") ?: return null
-        return loadPath(path)
-    }
-    fun loadPath(path: String): ParsedStyle {
         val sections = linkedMapOf<String, StyleSectionModel>(); var ppq = 480; var name = ""; var len = 0
         var parts = ArrayList<StylePartModel>(); var events = ArrayList<StyleNoteEvent>(); var policies = ArrayList<CasmPolicyModel>(); var partName: String? = null
         fun closePart() {

@@ -1,7 +1,12 @@
 package com.yourapp.rtdiag
 
 import com.yourapp.yamahaarranger.arranger.ArrangerSection
+import com.yourapp.yamahaarranger.style.CasmPolicyModel
+import com.yourapp.yamahaarranger.style.ParsedStyle
 import com.yourapp.yamahaarranger.style.StyleMeter
+import com.yourapp.yamahaarranger.style.StyleNoteEvent
+import com.yourapp.yamahaarranger.style.StylePartModel
+import com.yourapp.yamahaarranger.style.StyleSectionModel
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.mockito.Mockito
@@ -17,6 +22,26 @@ import java.util.concurrent.TimeUnit
  * Prints one `SLIB` row per Style with a difference and a summary. Styles are the user's own files and are never committed. HOST only.
  */
 class StyleLibraryTransitionTest {
+    /** Same reader as StyleTsv, for an explicit path. */
+    private fun loadPath(path: String): ParsedStyle {
+        val sections = linkedMapOf<String, StyleSectionModel>(); var ppq = 480; var name = ""; var len = 0
+        var parts = ArrayList<StylePartModel>(); var events = ArrayList<StyleNoteEvent>(); var policies = ArrayList<CasmPolicyModel>(); var partName: String? = null
+        fun closePart() {
+            val n = partName ?: return; var msb = 0; var lsb = 0; var program = -1
+            events.filter { it.tick == 0 }.forEach { e -> when { e.isControlChange && e.note == 0 -> msb = e.velocity; e.isControlChange && e.note == 32 -> lsb = e.velocity; e.isProgramChange -> program = e.note } }
+            parts += StylePartModel(n, events, policies.firstOrNull(), policies, program, msb, lsb); events = ArrayList(); policies = ArrayList(); partName = null
+        }
+        fun closeSection() { closePart(); if (name.isNotEmpty()) sections[name] = StyleSectionModel(name, len, parts); parts = ArrayList() }
+        File(path).readLines(Charsets.ISO_8859_1).forEach { line ->
+            val f = line.split('\t')
+            when (f[0]) {
+                "PPQ" -> ppq = f[1].toInt(); "S" -> { closeSection(); name = f[1]; len = f[2].toInt() }; "P" -> { closePart(); partName = f.getOrElse(1) { "" }.trim() }
+                "C" -> policies += CasmPolicyModel(f[1].toInt(), f[2].toInt(), f[3].trim(), f[4].toInt(), f[5].toInt(), f[6].toInt(), f[7].toInt(), f[8].toInt(), f[9].toInt(), f[10].toInt(), f[11].toInt(), f[12] == "1", f[13].toLong(), f[14].toInt(), f[15].toInt())
+                "E" -> { val st = f[2].toInt(); if (st in 0x80..0xEF) events += StyleNoteEvent(f[1].toInt(), (st and 0xF0) == 0x90 && f[4].toInt() > 0, f[3].toInt(), f[4].toInt(), st and 0x0F, st) }
+            }
+        }
+        closeSection(); return ParsedStyle(System.getenv("SGAP_STYLE_NAME") ?: "ROSITA.STY", ppq, sections, emptyMap(), 120)
+    }
     private data class N(val pos: Int, val ch: Int, val note: Int, val preset: String, val cc7: Int, val cc11: Int)
     private val tempo = 280
     private val mains = listOf(ArrangerSection.MainA, ArrangerSection.MainB, ArrangerSection.MainC, ArrangerSection.MainD)
@@ -45,7 +70,7 @@ class StyleLibraryTransitionTest {
     }
     private fun rig(path: String): Triple<RtRig, Long, Long> {
         val num = System.getenv("STYLE_LIB_METER_3_4")?.let { File(it).readLines().toSet() } ?: emptySet()
-        val s = StyleTsv.loadPath(path).let { if (path in num) it.copy(meter = StyleMeter(3, 4, it.ppq)) else it }
+        val s = loadPath(path).let { if (path in num) it.copy(meter = StyleMeter(3, 4, it.ppq)) else it }
         val bar = s.ppq * 4L * s.meter.numerator / s.meter.denominator
         val r = RtRig(false, tempo, s); r.brain.setTempo(tempo); r.brain.setAcmpEnabled(true); r.brain.setLeftVoiceEnabled(false); r.brain.setAutoFill(true)
         return Triple(r, bar, bar * 60_000_000L / tempo / s.ppq)   // bar in ticks, bar in microseconds
