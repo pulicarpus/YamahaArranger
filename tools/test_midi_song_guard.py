@@ -37,7 +37,10 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
            'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
            # TRANSITION TAIL (diagnostics/TRANSITION_GAP_AUDIT.md): voice changes never cut sounding notes, never log under the synth mutex
-           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/rtdiag/E343DanceKitRtTest.kt', 'tests/rtdiag/MidiOutOnlyRtTest.kt', 'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
+           'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/rtdiag/E343DanceKitRtTest.kt', 'tests/rtdiag/MidiOutOnlyRtTest.kt',
+           # LIVE STYLE / VOICE LIST (diagnostics/LIVE_STYLE_VOICE_PICKER.md): the HOME browsers shown on the LIVE page; removed lines pinned below
+           J + 'ui/LivePicker.kt', J + 'ui/LiveControlScreen.kt', J + 'ui/BrowserLcd.kt',
+           'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -181,6 +184,20 @@ assert mim.count('e343Out.drumNote(') == 2 and 'e343Out.drumNote(channel, note, 
 aem = (ROOT / J / 'yamahaarranger/audio/AudioEngineManager.kt').read_text()
 assert aem.count('skipSilentStyleNote(') == 3 and 'if (channel >= 4 && skipSilentStyleNote(channel, midiNote, velocity01)) return' in aem and 'if (skipSilentStyleNote(channel, note, velocity)) return' in aem, 'MIDI OUT ONLY: exactly two gated NOTE ON paths'
 assert 'if (!internalMuted || !soundFontLoaded) return false\n        noteTap?.noteOn(channel, note, velocity01)\n        return true' in aem, 'MIDI OUT ONLY: only while silenced, recorder kept'
+# LIVE STYLE / VOICE LIST: the same browsers, no new load / voice path; LIVE screen and browser lose only the lines that gained a parameter
+_live = (ROOT / J / 'ui/LiveControlScreen.kt').read_text(); _pick = (ROOT / J / 'ui/LivePicker.kt').read_text(); _sxm = (ROOT / J / 'ui/SxMainScreen.kt').read_text()
+assert [x[:26] for x in removed(J + 'ui/LiveControlScreen.kt')] == ['fun LiveControlScreen(stat', 'Text(state.styleName,color'], 'LIVE LIST: LiveControlScreen.kt lost another line'
+assert [x[:26] for x in removed(J + 'ui/BrowserLcd.kt')] == ['fun BrowserLcdPage(kind: B', 'TextButton(onClick = onHom'], 'LIVE LIST: BrowserLcd.kt lost another line'
+assert 'homeLabel: String = "HOME"' in (ROOT / J / 'ui/BrowserLcd.kt').read_text(), 'LIVE LIST: the HOME page browser keeps its HOME label'
+for bad in ('viewModel', 'audioEngine', 'midiInputManager', 'arrangerBrain', 'onStyleFilePicked', 'setKeyboardVoice'):
+    assert bad not in _pick and bad not in _live, 'LIVE LIST: presentation only: ' + bad
+assert _sxm.count('viewModel.onStyleFilePicked(') == 4 and _sxm.count('viewModel.setKeyboardVoice(') == 3, 'LIVE LIST: no new Style load / voice call'
+assert 'onLong={externalPart=ch;panel="EXTERNAL"}' in _live and 'onClick={if(ch==3) vm.toggleLeftVoice() else vm.toggleRightVoice(ch)}' in _live, 'LIVE LIST: voice chips keep tap = on/off and hold = EXTERNAL'
+# APK UPDATE KEY: the repository is public; the key and its password only ever come from the build machine
+_gr = (ROOT / 'app/build.gradle.kts').read_text(); _wf = (ROOT / '.github/workflows/midi-song-quick-apk.yml').read_text()
+assert not [p for p in git('ls-files').split('\n') if p.lower().endswith(('.p12', '.jks', '.keystore', '.pfx')) or 'kunci-apk' in p.lower()], 'APK KEY: key file in Git'
+assert _gr.count('Password =') == 2 and _gr.count('Password = System.getenv("APK_KEYSTORE_PASSWORD")') == 2, 'APK KEY: password must come from the environment'
+assert _wf.count('secrets.') == 1 and 'APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}' in _wf and 'pull_request_target' not in _wf, 'APK KEY: one secret, one step'
 # DEVICE ROUTING V1: decisions are pure; MIDI OUT never redirected; Oboe error callback only flags (reopen happens off the audio thread)
 rt = (ROOT / J / 'yamahaarranger/routing/DeviceRouting.kt').read_text()
 assert 'import android' not in rt, 'routing rules must stay pure (JVM-tested)'

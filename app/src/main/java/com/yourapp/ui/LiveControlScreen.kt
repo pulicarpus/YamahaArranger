@@ -44,13 +44,16 @@ private const val LIVE_FADER_PANEL_DP=236
 
 /** UI only. Navigation, composition and bank changes never recall or change playback. */
 @Composable
-fun LiveControlScreen(state: MainUiState, vm: MainViewModel, onArranger: () -> Unit, onMixer: () -> Unit) {
+fun LiveControlScreen(state: MainUiState, vm: MainViewModel, onArranger: () -> Unit, onMixer: () -> Unit,
+    openPicker: BrowserKind?=null,onPicker: (BrowserKind) -> Unit={},picker: @Composable () -> Unit={}) {
     val registrations by vm.liveRegistration.collectAsState()
     val external by vm.currentExternal.collectAsState()
     val library by vm.liveLibrary.collectAsState()
     val inventory by vm.liveSectionInventory.collectAsState()
     val splitNote by vm.splitNote.collectAsState()
     var panel by remember { mutableStateOf("") }
+    // STYLE / VOICE list (SxMainScreen owns it): opening it closes the panel that would cover it
+    val pick={ kind: BrowserKind -> panel="";onPicker(kind) }
     var externalPart by remember { mutableStateOf(0) }
     var bankName by remember { mutableStateOf("") }
     var slotName by remember { mutableStateOf("") }
@@ -91,7 +94,7 @@ fun LiveControlScreen(state: MainUiState, vm: MainViewModel, onArranger: () -> U
                     }
                     Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                            Text(state.styleName,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
+                            Text(state.styleName,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false).clickable(onClickLabel="Select style") { pick(BrowserKind.STYLE) })
                             Box(Modifier.border(1.dp,LiveAmber,RoundedCornerShape(3.dp)).padding(horizontal=8.dp,vertical=1.dp)) {
                                 Text(state.activeSection.uppercase(),color=LiveAmber,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)
                             }
@@ -136,6 +139,7 @@ fun LiveControlScreen(state: MainUiState, vm: MainViewModel, onArranger: () -> U
                     LiveMixerPanel(state.right1Volume,state.right2Volume,state.right3Volume,state.styleVolume,
                         vm::onRight1VolumeChange,vm::onRight2VolumeChange,vm::onRight3VolumeChange,vm::onStyleVolumeChange,Modifier.width(LIVE_FADER_PANEL_DP.dp).fillMaxHeight())
                 }
+                if(openPicker!=null) Surface(color=LivePanel,modifier=Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap={}) }) { picker() }
                 if(panel.isNotEmpty()) Surface(color=LivePanel,modifier=Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap={}) }) {
                     LivePhase4Panel(panel,library,bankName,{bankName=it},slotName,{slotName=it},externalPart,vm,
                         onClose={panel=""})
@@ -156,6 +160,8 @@ fun LiveControlScreen(state: MainUiState, vm: MainViewModel, onArranger: () -> U
                     g.bankWidth.toInt(),Modifier.fillMaxWidth().height(g.regHeight.dp))
                 // ---- secondary: existing SAVE / FREEZE / EXT mechanisms, unchanged ----
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    HardwareLedButton("STYLE",null,if(openPicker==BrowserKind.STYLE) LiveOrange else LiveDimLed,Color.White,true,Modifier.weight(.7f).height(40.dp),fontSp=15) { pick(BrowserKind.STYLE) }
+                    HardwareLedButton("VOICE",null,if(openPicker==BrowserKind.VOICE) LiveBlue else LiveDimLed,Color.White,true,Modifier.weight(.7f).height(40.dp),fontSp=15) { pick(BrowserKind.VOICE) }
                     if(library.undoUntil>System.nanoTime()/1_000_000) HardwareLedButton("UNDO SAVE",null,LiveAmber,Color.White,!library.saving && !registrations.recalling,Modifier.weight(1f).height(40.dp),fontSp=15,onClick=vm::onLiveUndoSave)
                     else LiveSaveHoldButton(enabled=library.loaded && !library.saving && !registrations.recalling,
                         armed=library.save.armed(System.nanoTime()/1_000_000),onArm=vm::onLiveSaveArm,modifier=Modifier.weight(1f).height(40.dp))

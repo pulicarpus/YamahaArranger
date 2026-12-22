@@ -81,7 +81,7 @@ class VoiceHeaderExtras(val searchActive: Boolean, val onSearch: () -> Unit)
 
 /** Centre LCD page: header, fixed 4x4 grid (16 equal slots whatever the item count), P buttons. */
 @Composable
-fun BrowserLcdPage(kind: BrowserKind, title: String, ui: BrowserUi, compact: Boolean, onHome: () -> Unit, extras: VoiceHeaderExtras? = null, modifier: Modifier = Modifier.fillMaxSize()) {
+fun BrowserLcdPage(kind: BrowserKind, title: String, ui: BrowserUi, compact: Boolean, onHome: () -> Unit, extras: VoiceHeaderExtras? = null, modifier: Modifier = Modifier.fillMaxSize(), homeLabel: String = "HOME") {
     val accent = if (kind == BrowserKind.STYLE) BrowserPalette.OrangeBright else BrowserPalette.VoiceAccent
     val items = ui.items
     val page = ui.safePage
@@ -102,7 +102,7 @@ fun BrowserLcdPage(kind: BrowserKind, title: String, ui: BrowserUi, compact: Boo
                     TextButton(onClick = it.onSearch, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (it.searchActive) "SEARCH •" else "SEARCH", color = if (it.searchActive) BrowserPalette.BlueBorder else BrowserPalette.Dim, fontSize = 8.sp, maxLines = 1) }
                 }
                 Text(ui.subtitle, color = BrowserPalette.Dim, fontSize = 7.sp, maxLines = 1)
-                TextButton(onClick = onHome, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("HOME", color = BrowserPalette.Green, fontSize = 8.sp) }
+                TextButton(onClick = onHome, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(homeLabel, color = BrowserPalette.Green, fontSize = 8.sp) }
             }
         }
         if (ui.message != null) {

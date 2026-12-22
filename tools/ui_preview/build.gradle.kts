@@ -18,6 +18,7 @@ tasks.withType<Test> {
     systemProperty("java.awt.headless", "true")
     systemProperty("e343.png.dir", layout.buildDirectory.dir("png-e343").get().asFile.path)
     systemProperty("knob.png.dir", layout.buildDirectory.dir("png-knob").get().asFile.path)
+    systemProperty("live.png.dir", layout.buildDirectory.dir("png-live").get().asFile.path)
     systemProperty("song.png.dir", layout.buildDirectory.dir("png-song").get().asFile.path)
     systemProperty("song.fixtures", rootDir.resolve("../../tests/fixtures/midi").canonicalPath)
     testLogging { events("passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }
@@ -29,7 +30,7 @@ sourceSets {
             srcDir("../../app/src/main/java")
             include(
                 "*.kt",
-                "com/yourapp/ui/HardwareLedButton.kt", "com/yourapp/ui/LiveV3Model.kt", "com/yourapp/ui/LiveFader.kt", "com/yourapp/ui/LiveControlPanels.kt",
+                "com/yourapp/ui/HardwareLedButton.kt", "com/yourapp/ui/LiveV3Model.kt", "com/yourapp/ui/LiveFader.kt", "com/yourapp/ui/LiveControlPanels.kt", "com/yourapp/ui/LivePicker.kt",
                 "com/yourapp/style/StyleModel.kt", "com/yourapp/ui/StyleVoiceEditorScreen.kt",
                 "com/yourapp/yamahaarranger/style/StyleVoiceInventory.kt", "com/yourapp/yamahaarranger/style/StyleVoiceEditorOps.kt", "com/yourapp/yamahaarranger/browser/BrowserModel.kt", "com/yourapp/yamahaarranger/browser/VoiceGroups.kt", "com/yourapp/ui/BrowserLcd.kt", "com/yourapp/yamahaarranger/style/StyleVoiceRequests.kt",
                 "com/yourapp/yamahaarranger/style/StyleOverrideStore.kt",

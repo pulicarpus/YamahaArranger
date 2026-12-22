@@ -260,6 +260,19 @@ fun SxMainScreen(
     val voiceExtras = VoiceHeaderExtras(voiceSearch.isNotBlank()) { showVoiceSearch = true }
 
     androidx.activity.compose.BackHandler(enabled = navigation.page != LivePage.HOME) { navigation = navigation.back() }
+    // LIVE page: the same Style / Voice browsers in a panel. A pick puts lcdPage back to "HOME", which closes the panel and stays on LIVE.
+    var livePickerOpened by remember { mutableStateOf(false) }
+    val livePicker = livePickerVisible(livePickerOpened, navigation.page == LivePage.LIVE, lcdPage)
+    androidx.activity.compose.BackHandler(enabled = livePicker) { lcdPage = "HOME" }
+    LaunchedEffect(livePicker) {
+        if (!livePicker && livePickerOpened) { livePickerOpened = false; lcdPage = "HOME" }
+    }
+    fun toggleLivePicker(kind: BrowserKind) {
+        if (livePicker && lcdPage == kind.name) { lcdPage = "HOME"; return }
+        livePickerOpened = true
+        if (kind == BrowserKind.STYLE) openStyleBrowser()
+        else { voiceBrowser = voiceBrowser.selectCategory(null); openVoiceBrowser(null, true) }
+    }
     LaunchedEffect(navigation.page) { onMixerVisibilityChanged(navigation.page != LivePage.HOME) }
 
     if (navigation.page == LivePage.HOME) BoxWithConstraints(Modifier.fillMaxSize().background(SxBlack)) {
@@ -385,6 +398,14 @@ fun SxMainScreen(
 
     if (navigation.page == LivePage.LIVE) {
         LiveControlScreen(state, viewModel,
+            openPicker = if (livePicker) BrowserKind.valueOf(lcdPage) else null,
+            onPicker = ::toggleLivePicker,
+            picker = {
+                if (lcdPage == "STYLE") LivePickerPanel(BrowserKind.STYLE, styleFolderNow?.name ?: "STYLE SELECT", styleUi, null, emptyList(), -1, {}, { lcdPage = "HOME" })
+                else LivePickerPanel(BrowserKind.VOICE, voicePart.label + (voiceFolderNow?.let { " — " + it.name } ?: ""), voiceUi, voiceExtras,
+                    KeyboardPart.entries.map { LivePickerPart(it.channel, it.label, state.rightVoices.getOrNull(it.channel)?.displayName() ?: "—") }, voicePart.channel,
+                    { openVoiceBrowser(KeyboardPart.fromChannel(it), true) }, { lcdPage = "HOME" })
+            },
             onArranger = { navigation = navigation.home() },
             onMixer = { navigation = navigation.mixer() })
     }

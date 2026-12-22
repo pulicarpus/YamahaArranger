@@ -53,8 +53,21 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'cmake;3.22.1' 'build-tools;34.0.0' 'platforms;android-34' > /dev/null
           python3 tools/install_u01_android_sdk.py > evidence/sdk-identities.json
       - name: Compile debug APK (both ARM ABIs)
+        env:
+          # one secret, "password:base64 of the key file"; missing = the runner's throw-away debug key (APK cannot update an installed one)
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          if [ -n "$APK_SIGNING_KEY" ]; then
+            export APK_KEYSTORE_PASSWORD="${APK_SIGNING_KEY%%:*}" APK_KEYSTORE_FILE="$RUNNER_TEMP/update-key.p12"
+            echo "::add-mask::$APK_KEYSTORE_PASSWORD"
+            printf '%s' "${APK_SIGNING_KEY#*:}" | tr -d ' \r\n' | base64 -d > "$APK_KEYSTORE_FILE"
+            keytool -list -keystore "$APK_KEYSTORE_FILE" -storepass:env APK_KEYSTORE_PASSWORD -alias yamahaarranger > /dev/null || { echo "::error::APK_SIGNING_KEY cannot be opened: paste the whole line of the key text file again"; exit 1; }
+            echo "APK KEY: fixed update key" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "APK KEY: temporary key (secret APK_SIGNING_KEY not set), this APK cannot update an installed one" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          unset APK_SIGNING_KEY
           gradle --no-daemon --max-workers=2 assembleDebug --stacktrace 2>&1 | tee evidence/android-build.log
       - name: Verify APK = this commit, signature, ABIs and SONG player + native Song stream inside
         id: verify
@@ -64,7 +77,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo "checkout $(git rev-parse HEAD) != GITHUB_SHA $GITHUB_SHA"; exit 1; }
           apk="evidence/YamahaArranger-SONG-QUICK-${short}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$apk" > evidence/apk-signature.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$apk" > evidence/apk-signature.txt
+          rm -f "$RUNNER_TEMP/update-key.p12"; grep "SHA-256 digest" evidence/apk-signature.txt | head -1
           python3 tools/verify_cpv_build.py --apk "$apk" --out evidence/apk-provenance.json
           python3 - "$apk" "$GITHUB_SHA" <<'PY'
           import json, sys, zipfile
@@ -223,7 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq fontconfig fonts-dejavu-core >/dev/null || true
-          gradle -p tools/ui_preview --no-daemon test --tests SongPanelTest --tests E343ExperimentPanelTest --tests RotaryDataKnobTest --stacktrace 2>&1 | tee ui-test.log
+          gradle -p tools/ui_preview --no-daemon test --tests SongPanelTest --tests E343ExperimentPanelTest --tests RotaryDataKnobTest --tests LivePickerTest --stacktrace 2>&1 | tee ui-test.log
           ls -la tools/ui_preview/build/png-song
       - uses: actions/upload-artifact@v4
         if: always()
@@ -234,6 +248,7 @@ jobs:
             tools/ui_preview/build/png-song/*.png
             tools/ui_preview/build/png-e343/*.png
             tools/ui_preview/build/png-knob/*.png
+            tools/ui_preview/build/png-live/*.png
             tools/ui_preview/build/reports/tests/test/**
           if-no-files-found: warn
 

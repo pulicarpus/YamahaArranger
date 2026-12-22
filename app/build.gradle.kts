@@ -44,6 +44,17 @@ android {
         }
     }
 
+    // FIXED UPDATE KEY (diagnostics/APK_UPDATE_KEY.md): with the same key every time, a new APK installs over the old one. The key file and its
+    // password come only from the build machine's environment, never from this public repository; without them the default debug key is used.
+    System.getenv("APK_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storePassword = System.getenv("APK_KEYSTORE_PASSWORD")
+            keyAlias = "yamahaarranger"
+            keyPassword = System.getenv("APK_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
         debug {
             // Role PCM meters / headroom observers (diagnostic only) are no longer compiled into the device build; percussion lanes stay.
