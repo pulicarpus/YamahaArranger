@@ -77,8 +77,6 @@ fun Sf2StyleInspectorDialog(
     if (managedAudition) ManagedSf2AuditionDialog(viewModel) { managedAudition = false }
     var tab by remember { mutableStateOf(0) }
     var r23Resolved by remember { mutableStateOf(viewModel.drumABResolved()) }
-    var r22Report by remember { mutableStateOf("") }
-    var r22Enabled by remember { mutableStateOf(com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.enabled) }
     var query by remember { mutableStateOf("") }
     val exportScope = rememberCoroutineScope()
     var exportBusy by remember { mutableStateOf(false) }
@@ -108,10 +106,6 @@ fun Sf2StyleInspectorDialog(
                         Text("Diagnostic view • no changes to arranger playback", color = InspectorDim, fontSize = 9.sp)
                     }
                     val context = LocalContext.current
-                    if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = {
-                        val id = viewModel.markPcmSession()
-                        Toast.makeText(context, if(id>0) "PCM SESSION $id marked" else "PCM SESSION unavailable", Toast.LENGTH_LONG).show()
-                    }) { Text("MARK PCM SESSION") }
                     OutlinedButton(enabled = !exportBusy, onClick = {
                         exportBusy = true
                         exportScope.launch {
@@ -136,46 +130,7 @@ fun Sf2StyleInspectorDialog(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(enabled = !exportBusy, onClick = viewModel::armChordDiagnostic) { Text("CAPTURE CHORD (60s)") }
                     OutlinedButton(enabled = !exportBusy, onClick = viewModel::latencyResetAll) { Text("RESET LATENCY") }
-                    OutlinedButton(enabled = !exportBusy, onClick = viewModel::stopChordDiagnostic) { Text("END CAPTURE") }
-                }
-                // P-A EXPERIMENT (diagnostic A/B): switch only while the Style is stopped; the active mode is printed in SAVE REPORT (PA_MODE line).
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val ctx = LocalContext.current
-                    var paLabel by remember { mutableStateOf(viewModel.paDiagnosticModeLabel()) }
-                    OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = {
-                        val ok = viewModel.togglePaDiagnosticMode(); paLabel = viewModel.paDiagnosticModeLabel()
-                        Toast.makeText(ctx, if (ok) "P-A Audio Diagnostic Mode: $paLabel" else "STOP the Style first", Toast.LENGTH_SHORT).show()
-                    }) { Text("P-A AUDIO DIAG: $paLabel") }
-                    // P-B0.1 targeted probes (PB01_* lines in SAVE REPORT)
-                    var pbLabel by remember { mutableStateOf(viewModel.pbProbesLabel()) }
-                    OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = {
-                        val ok = viewModel.togglePbProbes(); pbLabel = viewModel.pbProbesLabel()
-                        Toast.makeText(ctx, if (ok) "P-B0.1 probes: $pbLabel" else "STOP the Style first", Toast.LENGTH_SHORT).show()
-                    }) { Text("P-B0.1 PROBES: $pbLabel") }
-                    // P-B1a experiment (PB1A line in SAVE REPORT)
-                    var pb1aLabel by remember { mutableStateOf(viewModel.pb1aLabel()) }
-                    OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = {
-                        val ok = viewModel.togglePb1a(); pb1aLabel = viewModel.pb1aLabel()
-                        Toast.makeText(ctx, if (ok) "P-B1a drum bind cache: $pb1aLabel" else "STOP the Style first", Toast.LENGTH_SHORT).show()
-                    }) { Text("P-B1a DRUM BIND CACHE: $pb1aLabel") }
-                    // P-B0.2 scheduler lateness split (PB02_* lines in SAVE REPORT)
-                    var pb02Label by remember { mutableStateOf(viewModel.pb02Label()) }
-                    OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = {
-                        val ok = viewModel.togglePb02(); pb02Label = viewModel.pb02Label()
-                        Toast.makeText(ctx, if (ok) "P-B0.2 sched split: $pb02Label" else "STOP the Style first", Toast.LENGTH_SHORT).show()
-                    }) { Text("P-B0.2 SCHED SPLIT: $pb02Label") }
-                    // DIAGNOSTICS_MINIMAL Stage 1 (TEMPORARY experiment button): locked while playing; label = real state (DIAG_MINIMAL line in SAVE REPORT)
-                    DiagMinimalToggle(playing = state.isPlaying, busy = exportBusy, status = viewModel::diagMinimalLabel, toggle = viewModel::toggleDiagMinimal,
-                        onResult = { ok, label ->
-                            paLabel = viewModel.paDiagnosticModeLabel(); pbLabel = viewModel.pbProbesLabel(); r22Enabled = viewModel.r22ShadowEnabled()
-                            Toast.makeText(ctx, if (ok) "DIAG MINIMAL: $label" else "STOP the Style first", Toast.LENGTH_SHORT).show()
-                        })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(enabled = !state.isPlaying, onClick = { r22Enabled=!r22Enabled;viewModel.setR22ShadowEnabled(r22Enabled) }) { Text("R2-2 SHADOW ${if(r22Enabled) "ON" else "OFF"}") }
-                    OutlinedButton(onClick = { r22Report=viewModel.r22ShadowReport() }) { Text("DRUM KIT SHADOW") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val context = LocalContext.current
@@ -184,23 +139,8 @@ fun Sf2StyleInspectorDialog(
                         else Toast.makeText(context,"STOP; wait for playback jobs to finish, then retry",Toast.LENGTH_LONG).show()
                     }) { Text((if(r23Resolved==resolved)"✓ " else "")+(if(resolved)"RESOLVED" else "LEGACY")) }
                 }
-                if(r22Report.isNotEmpty()) Text(r22Report.take(6000), color=InspectorDim, fontSize=9.sp, modifier=Modifier.heightIn(max=140.dp).verticalScroll(rememberScrollState()))
-                Text("Play C → F → G → C, END CAPTURE, STOP, then SAVE CHORD (max 48 KiB).", color = InspectorDim, fontSize = 10.sp)
 
                 val chordContext = LocalContext.current
-                OutlinedButton(enabled = !exportBusy, onClick = {
-                    exportBusy = true
-                    exportScope.launch {
-                        try {
-                            val report = viewModel.compactChordReport()
-                            val fileName = withContext(Dispatchers.IO) { saveChordReport(chordContext, report) }
-                            Toast.makeText(chordContext, if(fileName != null)
-                                "CHORD ${(report.toByteArray(Charsets.UTF_8).size + 1023) / 1024} KiB: Downloads/YamahaArranger/$fileName"
-                                else "Gagal menyimpan CHORD", Toast.LENGTH_LONG).show()
-                        } finally { exportBusy = false }
-                    }
-                }) { Text("SAVE CHORD (SMALL)") }
-
                 OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = {
                     exportBusy = true
                     exportScope.launch {
@@ -257,9 +197,6 @@ fun Sf2StyleInspectorDialog(
                 Text("STOP first. All managed SF2 files; compact semantic index max 48 KiB. Full ZIP optional. Reading large fonts may take time.",
                     color = InspectorDim, fontSize = 10.sp)
 
-                OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = { shadowDialog = true }) {
-                    Text("SHADOW DRUM RESOLVER")
-                }
                 OutlinedButton(enabled = !exportBusy && !state.isPlaying, onClick = { managedAudition = true }) {
                     Text("MANAGED SF2 AUDITION (WAV + SIDECAR)")
                 }

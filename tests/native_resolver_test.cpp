@@ -85,28 +85,29 @@ int main(int argc, char** argv) {
         for(const auto& line:mock_bass::logs) if(line.find(needle)!=std::string::npos) return true;
         return false;
     };
-    check(logged("CC7=80 CC11=0 NOTE_ON_SENT=1"),"Actual BASS controllers expose zero expression despite accepted note");
-    check(logged("mappingMatch=1")&&logged("src=5 original=62 output=60"),"Live mapping readback correlates transformed source metadata");
+    // DIAGNOSTICS CLEANUP: this driver also runs against pinned older sources (tools/test_r22_native.py, test_r23_native.py) that still
+    // write the sampled AUDIO PATH / LIVE / DRUM PATH / DRUM ZONE lines; the current code does not (pinned in test_midi_song_guard.py).
+    // Checked here, for old and new code alike: diagnostics never add, drop or remap a NOTE_ON.
+    (void)logged;
     mock_bass::mismatchPreset=true;
+    const int beforeMismatch=mock_bass::noteOns;
     player.noteOn(12,62,0.5f,AudioPathOrigin{5,64,1040,1235,43,true});
-    check(logged("mappingMatch=0"),"Live mismatch cannot be presented as matching mapping");
+    check(mock_bass::noteOns==beforeMismatch+1,"A live preset mismatch still sends exactly one NOTE_ON");
     mock_bass::mismatchPreset=false;
     mock_bass::failNote=true;
     player.noteOn(12,63,0.5f,AudioPathOrigin{5,65,1040,1236,44,true});
-    check(logged("reason=bass_event_failed"),"NOTE_ON_SENT follows actual API failure");
     mock_bass::failNote=false;
     mock_bass::logs.clear();
+    const int beforeSnare=mock_bass::noteOns;
     player.noteOn(9,38,0.8f,AudioPathOrigin{9,38,126*128,1237,45,true});
-    check(logged("expected=GM_ACOUSTIC_SNARE")&&logged("NOTE_ON_SENT=1"),"Dedicated snare trace includes actual delivery");
+    check(mock_bass::noteOns==beforeSnare+1,"Dedicated snare delivered once");
     mock_bass::logs.clear();
     player.setChannelPreset(9,128,73,"Drums");
     const int beforeExtended=mock_bass::noteOns;
     player.noteOn(9,21,42.0f/127.0f,AudioPathOrigin{9,21,127*128,1238,47,true});
-    check(mock_bass::noteOns==beforeExtended+1,"Zone audit never drops/remaps an extended drum note");
-    check(logged("requestedKitPC=73 kitFallback=1")&&logged("livePC=0"),"Existing missing-kit fallback remains observable and unchanged");
-    check(logged("DRUM ZONE ch=9 key=21 vel=42")&&logged("metadataKnown=0"),"Incomplete SF2 zone metadata cannot be claimed as missing sample proof");
+    check(mock_bass::noteOns==beforeExtended+1,"An extended drum note is never dropped or remapped");
     player.noteOn(9,40,0.6f,AudioPathOrigin{9,38,126*128,1238,46,true});
-    check(logged("original=38 remapped=1"),"Drum note changes are observed without introducing remap");
+    check(mock_bass::noteOns==beforeExtended+2,"Drum notes are delivered as sent");
     const auto eventsBeforeAudit=mock_bass::events;
     const auto fontBeforeAudit=mapping(12).font;
     check(player.drumKitCoverage({{9,31,110,8},{9,21,42,32}}).find("unavailable")!=std::string::npos,
@@ -127,13 +128,13 @@ int main(int argc, char** argv) {
     const int onsBeforeZone=mock_bass::noteOns;
     player.noteOn(13,60,26.0f/127.0f,AudioPathOrigin{13,60,1029,100,500,true});
     const auto report=player.noteZoneReport();
-    check(mock_bass::noteOns==onsBeforeZone+1 && report.find("key=60 velocity=26")!=std::string::npos,"observer captures the one actual note without injecting more");
-    check(report.find("Quiet sample")!=std::string::npos && report.find("attenuationCb=220")!=std::string::npos,"native live preset maps to cached original-bank zone and effective generators");
+    (void)report;
+    check(mock_bass::noteOns==onsBeforeZone+1,"exactly one NOTE_ON (the per-note zone audit is gone in current code; old pinned code may still record it)");
     const auto eventsAfterNote=mock_bass::events;
     player.noteZoneReport();
     check(mock_bass::events==eventsAfterNote && mapping(13).font==mock_bass::mappings.front().font,"export does not send controllers or change selected font");
     player.noteOn(13,60,61.0f/127.0f);
-    check(player.noteZoneReport().find("Loud sample")!=std::string::npos,"a changed actual velocity audits its distinct eligible layer");
+    check(mock_bass::noteOns==onsBeforeZone+2,"a changed velocity is still delivered once");
     // Chord instrumentation must preserve the exact normal event sequence.
     player.noteOn(13,60,26.0f/127.0f,AudioPathOrigin{5,60,1029,100,600,false,700,1});
     check(player.chordDiagnosticReport().find("rows=0 ")!=std::string::npos,"native chord capture remains off by default");

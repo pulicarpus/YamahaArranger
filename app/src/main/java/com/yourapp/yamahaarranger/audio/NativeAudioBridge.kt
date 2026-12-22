@@ -20,18 +20,7 @@ class NativeAudioBridge @Inject constructor() {
     external fun nativeSetSourceTiered(tiered: Boolean)
     external fun nativeLatencyReport(): String
     external fun nativeLatencyReset()
-    external fun nativeSetPaDiagnosticMode(mode: Int)
-    external fun nativePaDiagnosticMode(): Int
     external fun nativePaReset()
-    external fun nativePbSetEnabled(enabled: Boolean)
-    external fun nativePbEnabled(): Boolean
-    external fun nativeSetDiagMinimal(enabled: Boolean)
-    external fun nativeDiagMinimal(): Boolean
-    external fun nativePbSetThreadRole(role: Int)
-    external fun nativePbVoiceWindow(start: Boolean, kotlinNs: Long)
-    external fun nativePbChordWindow(start: Boolean, kotlinNs: Long, replacements: Long)
-    external fun nativePb1aSetDrumBindCache(enabled: Boolean)
-    external fun nativePb1aDrumBindCache(): Boolean
     external fun nativePinChannelPreset(channel: Int, fontId: Long, bank: Int, program: Int): Boolean
     external fun nativeFontPdta(fontId: Long): String
     external fun nativeShadowDrumSnapshot(): String

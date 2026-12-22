@@ -3,10 +3,6 @@
 #include "release_envelope_evidence.h"
 #include "voice_resolver.h"
 #include "latency_probe.h"
-#include "pa_diag_mode.h" // P-A experiment
-#include "pb01_probe.h" // P-B0.1 targeted probes (observer only)
-#include "diag_minimal.h" // DIAGNOSTICS_MINIMAL (observer-only gates)
-#include "pb1a_drum_bind_cache.h" // P-B1a experiment (default OFF)
 #include "sf2_fingerprint.h"
 #include "onset_probe.h"
 #ifndef YAMAHA_COMPATIBLE_PERCUSSION
@@ -44,7 +40,6 @@ extern jclass g_debugLogClass;
 extern jmethodID g_debugLogAddMethod;
 
 static void uiLog(const char* fmt, ...) {
-    pa_mode::onLog(); // P-A: counts a log made while a NOTE ON/OFF holds the synth mutex (observer only)
     char buf[1024];
     va_list args;
     va_start(args, fmt);
@@ -151,7 +146,6 @@ bool BassMidiPlayer::ensureEngine() {
 }
 
 bool BassMidiPlayer::applyFonts() {
-    pb01::FontsTimer pbFonts_; // P-B0.1: duration attributed to the calling operation (runs inside the caller's lock)
     if (!stream_) return false;
 
     // MIDI Voyager supports multiple soundfonts and bank-aware preset
@@ -348,14 +342,11 @@ bool BassMidiPlayer::applyFonts() {
     // (1026), etc. fall back to the virtual source bank number instead of
     // the intended Yamaha destination bank.
     const DWORD flags = count | BASS_MIDI_FONT_EX2;
-    const uint64_t pbSetFonts0_ = pb01::stamp(); // P-B0.1
     if (!BASS_MIDI_StreamSetFonts(stream_, cfg.data(), flags)) {
         LOGE("StreamSetFonts(FONTEX2) failed flags=%u error=%d",
              static_cast<unsigned>(flags), BASS_ErrorGetCode());
         return false;
     }
-    pb01::setFontsDone(pbSetFonts0_, static_cast<uint32_t>(count)); // P-B0.1 (successful SetFonts only)
-    pb1a::tableStale.store(false,std::memory_order_relaxed); // P-B1a: the published table now mirrors drumABBindings_
     publishedFontMaps_ = cfg;
     ++fontMappingGeneration_;
     LOGI("BASSMIDI FONTEX2 applied: entries=%u flags=%u",
@@ -644,9 +635,6 @@ bool BassMidiPlayer::send(int channel, DWORD event, DWORD param) {
         int* tracked = event == MIDI_EVENT_VOLUME ? &d.cc7 : event == MIDI_EVENT_EXPRESSION ? &d.cc11 : nullptr;
         if (tracked && *tracked != static_cast<int>(param)) {
             *tracked = static_cast<int>(param);
-            if (diag_minimal::active()) diag_minimal::skippedCcLog(); else // DIAG_MINIMAL: tracking above stays; only the log line is skipped
-            LOGI("AUDIO CC ch=%d cc=%d value=%u sent=1", channel,
-                 event == MIDI_EVENT_VOLUME ? 7 : 11, static_cast<unsigned>(param));
         }
     }
     return sent;
@@ -1146,103 +1134,15 @@ void BassMidiPlayer::logAudioPath(int channel, int key, int velocity, bool sent,
             else ++presence.sendFailed;
         }
     }
-    // P-A OPTIMIZED: the cheap counters above stay; the drum-zone signature, NOTE ZONE audit and every sampled LOGI
-    // (logcat + JNI DebugLog.add) below are not executed while the synth mutex is held. No event depends on them.
-    if (pa_mode::optimized()) {
-        if (d.summaryDue(now)) d.resetSummary();
-        pa_mode::skipped();
-        return;
-    }
-    const auto& state = channels_[channel];
-    const bool drum = channel == 8 || channel == 9;
-    if (drum) {
-        const std::string& path = drumFont_ ? drumPath_ : melodyPath_;
-        int bank=128, pc=state.program;
-        findDrumPreset(path, state.program, bank, pc);
-        const auto inventory=drumZoneInventories_.find(path);
-        if(inventory!=drumZoneInventories_.end()) {
-            const auto coverage=sf2_zones::match(inventory->second,bank,pc,key,velocity);
-            const auto signature=path+":"+std::to_string(bank)+":"+std::to_string(pc)+":"+
-                std::to_string(coverage.known)+":"+std::to_string(coverage.zones)+":"+coverage.names;
-            auto& previous=drumZoneSignatures_[channel-8][key];
-            if(previous!=signature) {
-                previous=signature;
-                BASS_MIDI_FONT live{};
-                const bool liveOk=BASS_MIDI_StreamGetPreset(stream_,channel,&live);
-                const bool verified=liveOk && live.font==(drumFont_?drumFont_:melodyFont_) && live.bank==bank && live.preset==pc;
-                LOGI("DRUM ZONE ch=%d key=%d vel=%d requestedKitPC=%d bank=%d pc=%d liveVerified=%d metadataKnown=%d matchingZones=%u names='%.230s' NOTE_ON_SENT=%d reason=%s evidence=key_velocity_zone_metadata_not_pcm_or_XG_semantics",
-                     channel,key,velocity,d.requestedPc,bank,pc,verified?1:0,coverage.known?1:0,
-                     static_cast<unsigned>(coverage.zones),coverage.names.c_str(),sent?1:0,inventory->second.reason.c_str());
-            }
-        }
-    }
-    auditNoteZone(channel,key,velocity,sent,origin);
-    const bool special = drum && (audio_path::snare(key) || audio_path::snare(origin.sourceNote));
-    if (d.sample(now, special) || origin.sampled) {
-        HSOUNDFONT expected = drum ? (drumFont_ ? drumFont_ : melodyFont_) : melodyFont_;
-        const std::vector<NormalizedBankMap>* banks = &normalizedBanks_;
-        std::string sourcePath = drum ? (drumFont_ ? drumPath_ : melodyPath_) : melodyPath_;
-        if (!drum && state.melodySource > 0 && static_cast<size_t>(state.melodySource) <= secondaryMelodies_.size()) {
-            const auto& secondary = secondaryMelodies_[state.melodySource - 1];
-            expected = secondary.font; banks = &secondary.banks; sourcePath = secondary.path;
-        }
-        int expectedBank = state.melodySourceBank;
-        int expectedPc = state.melodySourceProgram;
-        if (drum) {
-            expectedBank = 128; expectedPc = state.program;
-            findDrumPreset(sourcePath, state.program, expectedBank, expectedPc); // Read the existing cache only.
-        }
-        else for (const auto& b : *banks) if (b.rawBank == expectedBank) { expectedBank = b.virtualBank; break; }
-        BASS_MIDI_FONT live{};
-        const bool liveOk = BASS_MIDI_StreamGetPreset(stream_, channel, &live);
-        const char* liveName = liveOk ? BASS_MIDI_FontGetPreset(live.font, live.preset, live.bank) : nullptr;
-        std::string livePath = live.font == melodyFont_ ? melodyPath_ : live.font == drumFont_ ? drumPath_ : "UNAVAILABLE";
-        for (const auto& secondary : secondaryMelodies_) if (live.font == secondary.font) livePath = secondary.path;
-        const auto liveSf2 = livePath.substr(livePath.find_last_of("/\\") + 1);
-        BASS_MIDI_FONTINFO info{};
-        const bool infoOk = liveOk && BASS_MIDI_FontGetInfo(live.font, &info);
-        const bool mappingMatch = liveOk && expected == live.font && expectedPc == live.preset &&
-            expectedBank == live.bank;
-        const auto sf2 = sourcePath.substr(sourcePath.find_last_of("/\\") + 1);
-        LOGI("AUDIO PATH id=%lld ch=%d role=%s voice='%.48s' sourceSF2='%.70s' selected='%.48s' requestedPC=%d sourceRawBank=%d srcBank=%d srcPC=%d dstBank=%d:%d dstPC=%d note=%d vel=%d CC7=%d CC11=%d NOTE_ON_SENT=%d error=%d reason=%s",
-             static_cast<long long>(origin.id), channel, drum ? "DRUM" : voice_resolver::familyName(voice_resolver::namedFamily(state.melodySourceName)),
-             state.requestedVoiceName.c_str(), sf2.c_str(), drum ? (liveName ? liveName : "UNAVAILABLE") : state.melodySourceName.c_str(),
-             d.requestedPc, drum ? live.bank : state.melodySourceBank, expectedBank, expectedPc, state.bankMsb, state.bankLsb, state.program,
-             key, velocity, cc7, cc11, sent ? 1 : 0, error, reason);
-        LOGI("AUDIO LIVE id=%lld ch=%d mapGen=%llu expectedFont=%u liveOk=%d liveFont=%u liveBank=%d livePC=%d liveSF2='%.70s' preset='%.64s' mappingMatch=%d src=%d original=%d output=%d styleBank=%d:%d tick=%lld samload=%llu samsize=%llu infoOk=%d evidence=event_and_preset_not_audibility",
-             static_cast<long long>(origin.id), channel, static_cast<unsigned long long>(fontMappingGeneration_),
-             static_cast<unsigned>(expected), liveOk ? 1 : 0, static_cast<unsigned>(live.font), live.bank, live.preset,
-             liveSf2.c_str(), liveName ? liveName : "UNAVAILABLE", mappingMatch ? 1 : 0, origin.sourceChannel, origin.sourceNote,
-             key, origin.styleBank < 0 ? -1 : origin.styleBank / 128, origin.styleBank < 0 ? -1 : origin.styleBank % 128,
-             static_cast<long long>(origin.tick), static_cast<unsigned long long>(info.samload),
-             static_cast<unsigned long long>(info.samsize), infoOk ? 1 : 0);
-        if (drum) LOGI("DRUM PATH id=%lld ch=%d kit='%.64s' requestedKitPC=%d kitFallback=%d note=%d expected=%s original=%d remapped=%d liveBank=%d livePC=%d NOTE_ON_SENT=%d expectation=GM_label_only_XG_sample_unverified",
-             static_cast<long long>(origin.id), channel, liveName ? liveName : "UNAVAILABLE", d.requestedPc, liveOk && d.requestedPc >= 0 && live.preset != d.requestedPc ? 1 : 0, key,
-             audio_path::drumName(key), origin.sourceNote, origin.sourceNote >= 0 && origin.sourceNote != key ? 1 : 0,
-             live.bank, live.preset, sent ? 1 : 0);
-    }
-    if (d.summaryDue(now)) {
-        const auto& s = d.stats;
-        LOGI("AUDIO SUMMARY ch=%d attempts=%llu sent=%llu rejected=%llu velMin=%d velMean=%.1f velMax=%d CC7=%d CC11=%d zeroCC=%llu controlProxyMean=%.4f snare38=%llu/%llu snare40=%llu/%llu offs=%llu shortOff_lt80ms=%llu heldMean_ms=%.1f orphanOff=%llu pendingSentOns=%u ledgerOverflow=%llu window=about2s proxy=not_audio_energy",
-             channel, static_cast<unsigned long long>(s.attempts), static_cast<unsigned long long>(s.sent), static_cast<unsigned long long>(s.rejected),
-             s.attempts ? s.velocityMin : -1, s.attempts ? double(s.velocitySum) / s.attempts : 0.0, s.velocityMax, cc7, cc11,
-             static_cast<unsigned long long>(s.ccZero), s.attempts ? s.controlLevelSum / s.attempts : 0.0,
-             static_cast<unsigned long long>(s.snare38Sent), static_cast<unsigned long long>(s.snare38),
-             static_cast<unsigned long long>(s.snare40Sent), static_cast<unsigned long long>(s.snare40),
-             static_cast<unsigned long long>(s.offs), static_cast<unsigned long long>(s.shortOffs),
-             s.durations ? double(s.durationSum) / s.durations : 0.0, static_cast<unsigned long long>(s.orphanOffs),
-             static_cast<unsigned>(d.pending()), static_cast<unsigned long long>(s.ledgerOverflow));
-        d.resetSummary();
-    }
+    // Diagnostics minimal (former P-A OPTIMIZED, permanent): only the cheap counters above run while the synth mutex is held.
+    // No drum-zone signature, NOTE ZONE audit or sampled AUDIO PATH/LIVE/DRUM PATH/SUMMARY log (logcat + JNI) under the mutex.
+    if (d.summaryDue(now)) d.resetSummary();
 }
 
 void BassMidiPlayer::noteOn(int channel, int key, float velocity, const AudioPathOrigin& origin) {
     const uint64_t probeEnter = latency_probe::probe.on() ? latency_probe::now() : 0; // LATENCY_PROBE
-    pb01::Scope pbScope_(pb01::OpNoteOn); // P-B0.1: before the lock (destroyed after it is released)
     f12::SynthLock lock(mutex_,f12::NoteOn);
-    pbScope_.locked();
     latency_probe::Hold latencyHold_(channel >= 0 && channel < 4 ? latency_probe::HoldNoteKey : latency_probe::HoldNoteStyle);
-    pa_mode::NoteLockScope paScope_; // P-A: after the lock, released before it
     const uint64_t probeLocked = probeEnter ? latency_probe::now() : 0; // LATENCY_PROBE
     ++pcmSessionNotes_.attempts[std::clamp(channel,0,15)];
     if (!ensureEngine()) {
@@ -1312,11 +1212,8 @@ void BassMidiPlayer::noteOn(int channel, int key, float velocity, const AudioPat
 }
 
 void BassMidiPlayer::noteOff(int channel, int key, const AudioPathOrigin& origin) {
-    pb01::Scope pbScope_(pb01::OpNoteOff); // P-B0.1
     f12::SynthLock lock(mutex_,f12::NoteOff);
-    pbScope_.locked();
     latency_probe::Hold latencyHold_(latency_probe::HoldNoteOff);
-    pa_mode::NoteLockScope paScope_; // P-A: after the lock, released before it
     if (!stream_) return;
 
     channel = std::max(0, std::min(15, channel));
@@ -1331,12 +1228,7 @@ void BassMidiPlayer::noteOff(int channel, int key, const AudioPathOrigin& origin
         const auto now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count());
         auto& d = audioDiagnostics_[channel];
-        const auto held = d.off(key, sent, now);
-        if (pa_mode::optimized()) pa_mode::skipped(); // P-A OPTIMIZED: no sampled AUDIO OFF line under the mutex
-        else // P-A: LEGACY keeps the original sampled line below unchanged
-        if (d.sample(now, (channel == 8 || channel == 9) && audio_path::snare(key)))
-            LOGI("AUDIO OFF ch=%d note=%d NOTE_OFF_SENT=%d held_ms=%lld pendingSentOns=%u interpretation=diagnostic_ledger_not_synth_voices",
-                 channel, key, sent ? 1 : 0, static_cast<long long>(held), static_cast<unsigned>(d.pending()));
+        d.off(key, sent, now);
     }
 }
 
@@ -1363,9 +1255,7 @@ void BassMidiPlayer::allNotesOff() {
 }
 
 void BassMidiPlayer::setChannelPreset(int channel, int bank, int program, const std::string& voiceName) {
-    pb01::Scope pbScope_(pb01::OpPreset); // P-B0.1
     f12::SynthLock lock(mutex_,f12::Preset);
-    pbScope_.locked();
     latency_probe::Hold latencyHold_(latency_probe::HoldPreset);
     if (!ensureEngine()) return;
 
@@ -1525,9 +1415,7 @@ void BassMidiPlayer::setChannelPreset(int channel, int bank, int program, const 
 void BassMidiPlayer::setChannelMixer(int channel, int volume, int pan,
                                      int expression, int reverbSend,
                                      int chorusSend) {
-    pb01::Scope pbScope_(pb01::OpMixer); // P-B0.1
     f12::SynthLock lock(mutex_,f12::Mixer);
-    pbScope_.locked();
     latency_probe::Hold latencyHold_(latency_probe::HoldMixer);
     if (!ensureEngine()) return;
 
@@ -2384,9 +2272,7 @@ std::string BassMidiPlayer::keyboardReleaseProbeReport() const {
 
 void BassMidiPlayer::render(float* out, int numFrames) {
     const uint64_t probeEnter = latency_probe::probe.on() ? latency_probe::now() : 0; // LATENCY_PROBE
-    pb01::Scope pbScope_(pb01::OpRender, pb01::RoleAudio); // P-B0.1
     f12::SynthLock lock(mutex_,f12::Render);
-    pbScope_.locked();
     latency_probe::Hold latencyHold_(latency_probe::HoldRender);
     const uint64_t probeLocked = probeEnter ? latency_probe::now() : 0; // LATENCY_PROBE
 // PCM_PATH_OBSERVER_BEGIN
@@ -2409,12 +2295,8 @@ void BassMidiPlayer::render(float* out, int numFrames) {
 
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
-    const bool dmHeadroom_ = !diag_minimal::active(); // DIAG_MINIMAL: one load per callback for all headroom blocks
-    if (!dmHeadroom_) diag_minimal::skippedHeadroom(); // DIAG_MINIMAL
-    if (dmHeadroom_) { // DIAG_MINIMAL
     headroom_.begin(pcmDecode_.calls,pcmSamples_/2,fontMappingGeneration_);
     for(unsigned i=0;i<6;++i){rolePcmMeters_[i].blockPost={};auto& b=measuredBalance_[i];b.blockPre={};b.blockGainMin=b.blockGainMax=b.ramp.current;}
-    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
     const DWORD wanted =
@@ -2448,10 +2330,8 @@ void BassMidiPlayer::render(float* out, int numFrames) {
 
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
-    if (dmHeadroom_) { // DIAG_MINIMAL
     for(unsigned i=0;i<6;++i){const auto& b=measuredBalance_[i];headroom_.role(i,b.blockPre,rolePcmMeters_[i].blockPost,bool(b.dsp),b.blockGainMin,b.blockGainMax);}
     headroom_.current.parent.consume(out,numFrames*2);
-    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
     renderPercussion(out,numFrames);
@@ -2460,10 +2340,8 @@ void BassMidiPlayer::render(float* out, int numFrames) {
     if (probeEnter) latency_probe::probe.renderDone(probeEnter, probeLocked, latency_probe::now()); // LATENCY_PROBE
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
-    if (dmHeadroom_) { // DIAG_MINIMAL
     headroom_.finish(out,numFrames*2);
     pcmSession_.observe(headroom_.current.mix,headroom_.current.frame,fontMappingGeneration_);
-    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
 
@@ -2860,7 +2738,6 @@ void BassMidiPlayer::renderPercussion(float* out,int frames) {
 void CALLBACK BassMidiPlayer::rolePcmTap(HDSP,DWORD,void* buffer,DWORD length,void* user) {
     // BASS calls this during the parent's synchronous decode, under mutex_.
     // Channel streams are always float. Never call BASS, allocate, log, or write buffer.
-    if(diag_minimal::active()){diag_minimal::skippedTap();return;} // DIAG_MINIMAL: read-only body skipped; stream + DSP stay attached
     auto& meter=*static_cast<RolePcmMeter*>(user);
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
@@ -3067,16 +2944,13 @@ void CALLBACK BassMidiPlayer::measuredBalanceTap(HDSP,DWORD,void* buffer,DWORD l
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
     auto& b=*static_cast<MeasuredBalance*>(user);
-    if(!diag_minimal::active()) // DIAG_MINIMAL: headroom observation only; ramp.process below always runs
     if(buffer){b.blockPre.consume(static_cast<const float*>(buffer),length/sizeof(float));b.blockGainMin=std::min(b.blockGainMin,b.ramp.current);b.blockGainMax=std::max(b.blockGainMax,b.ramp.current);}
 #endif
 // HEADROOM_OBSERVER_END
     if(buffer)static_cast<MeasuredBalance*>(user)->ramp.process(static_cast<float*>(buffer),length/sizeof(float));
 // HEADROOM_OBSERVER_BEGIN
 #if YAMAHA_PCM_HEADROOM
-    if(!diag_minimal::active()){ // DIAG_MINIMAL
     b.blockGainMin=std::min(b.blockGainMin,b.ramp.current);b.blockGainMax=std::max(b.blockGainMax,b.ramp.current);
-    } // DIAG_MINIMAL
 #endif
 // HEADROOM_OBSERVER_END
 
@@ -3198,22 +3072,8 @@ bool BassMidiPlayer::setDrumABMode(bool resolved) {
     return ok;
 }
 bool BassMidiPlayer::bindDrumAB(int ch,const std::string& pdta,int bank,int pc,const std::string& section) {
-    pb01::Scope pbScope_(pb01::OpBindDrumAB); // P-B0.1: this lock is a plain lock_guard (not in the SynthLock/hold stats)
     std::lock_guard<std::mutex> lock(mutex_);
-    pbScope_.locked();
     if(!drumABResolved_ || !stream_ || ch<8 || ch>9)return false;
-    pb1a::calls.fetch_add(1,std::memory_order_relaxed);
-    if(pb1a::on()) { // P-B1a: identical, still-verified binding with an exact live readback -> nothing to rebuild or re-send
-        auto& prev=drumABBindings_[ch-8]; BASS_MIDI_FONT live{};
-        if(!pb1a::tableStale.load(std::memory_order_relaxed) && prev.verified && prev.font && !pdta.empty() && prev.pdta==pdta && prev.rawBank==bank && prev.pc==pc &&
-           channels_[ch].drum && channels_[ch].program==pc &&
-           BASS_MIDI_StreamGetPreset(stream_,ch,&live) && live.font==prev.font && live.bank==prev.nativeBank && live.preset==pc) {
-            prev.section=section; pb1a::skipped.fetch_add(1,std::memory_order_relaxed);
-            return true;
-        }
-    }
-    pb1a::rebound.fetch_add(1,std::memory_order_relaxed);
-    pb1a::tableStale.store(true,std::memory_order_relaxed); // the binding below is reset; the table is in sync again only after applyFonts
     auto& b=drumABBindings_[ch-8];b={};b.section=section;
     // Reviewed automatic namespaces only. A program-only UI override is not a custom identity.
     const bool col=pdta=="ca157455dc307fd988d1edef1e2a0cfca245ab7d2bb5970f4c415c29444ba506";
@@ -3252,7 +3112,6 @@ bool BassMidiPlayer::bindDrumManual(int ch, uint64_t fontId, int bank, int pc, c
     std::lock_guard<std::mutex> lock(mutex_);
     if(!drumABResolved_ || !stream_ || ch<8 || ch>9)return false;
     auto& b=drumABBindings_[ch-8];b={};b.section=section;
-    pb1a::tableStale.store(true,std::memory_order_relaxed); // P-B1a: manual binding reset
     if(!fontId || pc<0 || pc>127 || (bank!=127 && bank!=128))return false;
     HSOUNDFONT font=0;std::string path;
     if(melodyFont_ && fontId==melodyFontId_){font=melodyFont_;path=melodyPath_;}

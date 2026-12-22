@@ -268,7 +268,6 @@ fun SxMainScreen(
         val headerH = if (compact) 34.dp else 40.dp
         val navH = if (compact) 38.dp else 44.dp
         val controlH = if (compact) 106.dp else 124.dp
-        val regH = if (compact) 48.dp else 56.dp
         val footerH = if (compact) 28.dp else 32.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 5.dp)) {
             SxHeader(state, headerH) { showSf2Manager = true }
@@ -373,7 +372,6 @@ fun SxMainScreen(
                 )
             }
             Spacer(Modifier.height(gap)); SxStyleControls(state, viewModel, controlH, compact)
-            Spacer(Modifier.height(gap)); SxRegistration(state, viewModel, regH, compact)
             Spacer(Modifier.height(gap)); SxMidiBar(state, viewModel, footerH, compact)
         }
     }
@@ -715,7 +713,6 @@ private fun SxNavBar(
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         tabs.forEachIndexed { i, label ->
-            if (!DiagUi.VISIBLE && label == DiagUi.HIDDEN_TAB) return@forEachIndexed // CLEAN UI: UTILITY (engine log / probe / WAV) hidden
             val modifier = Modifier.weight(1f).fillMaxHeight().then(
                 when (label) {
                     "STYLE" -> Modifier.clickable(onClick = onStyle)
@@ -737,7 +734,6 @@ private fun SxNavBar(
                 }
             }
         }
-        if (DiagUi.VISIBLE) { // CLEAN UI: Inspector icon hidden
         Surface(
             color = Color(0xFF5A2A92),
             shape = RoundedCornerShape(3.dp),
@@ -747,7 +743,6 @@ private fun SxNavBar(
                 Text("🔍", fontSize = 13.sp)
             }
         }
-        } // CLEAN UI
     }
 }
 
@@ -1133,23 +1128,8 @@ private fun signed(v: Int): String = if (v >= 0) "+$v" else v.toString()
 @Composable private fun SxSectionGroup(title: String, labels: List<String>, active: String, onClick: (String) -> Unit, modifier: Modifier, compact: Boolean) { Column(modifier.fillMaxHeight()) { Text(title, color = SxDim, fontSize = if (compact) 6.sp else 7.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)); Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) { labels.forEach { label -> val selected = active.equals(label, true); Surface(color = if (selected) SxOrange else Color(0xFF242A31), shape = RoundedCornerShape(3.dp), modifier = Modifier.weight(1f).fillMaxHeight().clickable { onClick(label) }.border(1.dp, if (selected) Color(0xFFFFB25A) else Color(0xFF3A424C), RoundedCornerShape(3.dp))) { Box(contentAlignment = Alignment.Center) { Text(label.substringAfterLast(" "), color = Color.White, fontSize = if (compact) 9.sp else 10.sp, fontWeight = FontWeight.Bold) } } } } } }
 @Composable private fun SxAction(label: String, active: Boolean, onClick: () -> Unit, compact: Boolean) { Surface(color = if (active) Color(0xFF155B3C) else Color(0xFF20262C), shape = RoundedCornerShape(3.dp), modifier = Modifier.fillMaxWidth().height(if (compact) 30.dp else 35.dp).clickable(onClick = onClick).border(1.dp, if (active) SxGreen else Color(0xFF39414A), RoundedCornerShape(3.dp))) { Box(contentAlignment = Alignment.Center) { Text(label, color = Color.White, fontSize = if (compact) 7.sp else 8.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
 
-@Composable private fun SxRegistration(state: MainUiState, vm: MainViewModel, height: Dp, compact: Boolean) {
-    val chordNames = listOf("C", "Dm", "Em", "F", "G", "Am", "Bdim", "C7")
-    Surface(color = Color(0xFF111419), shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth().height(height).border(1.dp, Color(0xFF303740), RoundedCornerShape(5.dp))) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("CHORD TEST", color = Color(0xFF55A9E6), fontSize = if (compact) 7.sp else 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp), maxLines = 1)
-            (1..8).forEach { slot ->
-                val selected = slot - 1 == state.activeRegSlot
-                Surface(color = if (selected) SxBlue else Color(0xFF20252B), shape = RoundedCornerShape(3.dp), modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 2.dp).clickable { vm.onRegSlotTap(slot - 1) }) {
-                    Box(contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Text(slot.toString(), color = Color.White, fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold); Text(chordNames[slot - 1], color = if (selected) Color.White else SxDim, fontSize = if (compact) 6.sp else 7.sp, fontWeight = FontWeight.Bold) } }
-                }
-            }
-            Spacer(Modifier.width(4.dp)); Text("TEST", color = SxOrangeBright, fontSize = 7.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-        }
-    }
-}
 
-@Composable private fun SxMidiBar(state: MainUiState, vm: MainViewModel, height: Dp, compact: Boolean) { Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) { Text("YamahaArranger v0.1.0   |   MIDI: ${state.midiStatus}", color = SxDim, fontSize = if (compact) 6.sp else 7.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); SxToolButton("\uD83C\uDFB9 KEYBOARD", ToolPanels.keyboard, height, compact, ToolPanels::toggleKeyboard); Spacer(Modifier.width(4.dp)); SxToolButton("LATENCY", ToolPanels.latency, height, compact, ToolPanels::toggleLatency); Spacer(Modifier.width(4.dp)); SxToolButton("RIGHT DIAG", ToolPanels.diag, height, compact, ToolPanels::toggleDiag); Spacer(Modifier.width(4.dp)); SxToolButton("METRONOME", ToolPanels.metronome, height, compact, ToolPanels::toggleMetronome); Spacer(Modifier.width(4.dp)); SxToolButton("SETTINGS", DeviceRoutingHost.visible, height, compact, DeviceRoutingHost::toggle); Spacer(Modifier.width(8.dp)); OutlinedButton(onClick = vm::refreshMidiConnection, modifier = Modifier.height(height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("CONNECT", fontSize = if (compact) 6.sp else 7.sp) }; Spacer(Modifier.width(4.dp)); Button(onClick = vm::toggleMidiOut, modifier = Modifier.height(height), contentPadding = PaddingValues(horizontal = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = if (state.midiOutEnabled) SxBlue else SxPanel2)) { Text("MIDI OUT", fontSize = if (compact) 6.sp else 7.sp) } } }
+@Composable private fun SxMidiBar(state: MainUiState, vm: MainViewModel, height: Dp, compact: Boolean) { Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) { Text("YamahaArranger v0.1.0   |   MIDI: ${state.midiStatus}", color = SxDim, fontSize = if (compact) 6.sp else 7.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); SxToolButton("\uD83C\uDFB9 KEYBOARD", ToolPanels.keyboard, height, compact, ToolPanels::toggleKeyboard); Spacer(Modifier.width(4.dp)); SxToolButton("METRONOME", ToolPanels.metronome, height, compact, ToolPanels::toggleMetronome); Spacer(Modifier.width(4.dp)); SxToolButton("SETTINGS", DeviceRoutingHost.visible, height, compact, DeviceRoutingHost::toggle); Spacer(Modifier.width(8.dp)); OutlinedButton(onClick = vm::refreshMidiConnection, modifier = Modifier.height(height), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("CONNECT", fontSize = if (compact) 6.sp else 7.sp) }; Spacer(Modifier.width(4.dp)); Button(onClick = vm::toggleMidiOut, modifier = Modifier.height(height), contentPadding = PaddingValues(horizontal = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = if (state.midiOutEnabled) SxBlue else SxPanel2)) { Text("MIDI OUT", fontSize = if (compact) 6.sp else 7.sp) } } }
 @Composable private fun SmallKey(text: String, onClick: () -> Unit, compact: Boolean = false) { Button(onClick = onClick, modifier = Modifier.size(if (compact) 23.dp else 25.dp), contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF39434B)), shape = RoundedCornerShape(2.dp)) { Text(text, fontSize = if (compact) 10.sp else 12.sp) } }
 
 private fun voiceCategoryMatches(program: Int, category: String?): Boolean {
@@ -1254,7 +1234,6 @@ private fun SxKeyboardVoiceDialog(
 }
 
 @Composable private fun SxToolButton(label: String, active: Boolean, height: Dp, compact: Boolean, onClick: () -> Unit) {
-    if (!DiagUi.VISIBLE && label in DiagUi.HIDDEN_TOOLS) return // CLEAN UI: diagnostic tool buttons hidden
     OutlinedButton(onClick = onClick, modifier = Modifier.height(height), contentPadding = PaddingValues(horizontal = 8.dp),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = if (active) SxBlue else Color.Transparent)) {
         Text(label, fontSize = if (compact) 6.sp else 7.sp, maxLines = 1)

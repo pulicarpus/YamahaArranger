@@ -46,7 +46,8 @@ android {
 
     buildTypes {
         debug {
-            externalNativeBuild { cmake { arguments += listOf("-DYAMAHA_COMPATIBLE_PERCUSSION=ON", "-DYAMAHA_ROLE_PCM_METERS=ON") } }
+            // Role PCM meters / headroom observers (diagnostic only) are no longer compiled into the device build; percussion lanes stay.
+            externalNativeBuild { cmake { arguments += listOf("-DYAMAHA_COMPATIBLE_PERCUSSION=ON") } }
         }
         release {
             isMinifyEnabled = false

@@ -1,7 +1,6 @@
 package com.yourapp.rtdiag
 
 import com.yourapp.yamahaarranger.arranger.ArrangerSection
-import com.yourapp.yamahaarranger.audio.NoteLogTuning
 import com.yourapp.yamahaarranger.ui.DebugLog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,7 +18,7 @@ class RealtimeMidiStressTest {
     private val C = listOf(36, 40, 43); private val F = listOf(41, 45, 48); private val G = listOf(43, 47, 50); private val Am = listOf(45, 48, 52)
 
     private fun rig(out: Boolean = false, lean: Boolean = false, tempo: Int = 120): RtRig {
-        DebugLog.clear(); NoteLogTuning.lean = lean; return RtRig(out, tempo)
+        DebugLog.clear(); return RtRig(out, tempo) // per-note log lines are always skipped now (diagnostics minimal); `lean` kept as a report label
     }
     private fun RtRig.playChord(notes: List<Int>, gapMs: Long = 0) { notes.forEach { noteOn(it); if (gapMs > 0) Thread.sleep(gapMs) } }
     private fun RtRig.releaseChord(notes: List<Int>) { notes.forEach { noteOff(it) } }
@@ -179,14 +178,12 @@ class RealtimeMidiStressTest {
 
     // ---------------------------------------------------------------- logging cost
     @Test fun loggingCostPerKeyEvent() {
-        for (lean in listOf(false, true)) {
-            val r = rig(false, lean); val n = 3000; val costs = ArrayList<Long>(n)
-            repeat(n) { i -> val k = 60 + i % 24; val t0 = System.nanoTime(); r.noteOn(k); r.noteOff(k); costs.add(System.nanoTime() - t0) }
-            report("logging_cost_lean_$lean", "pairs" to n, "p50us" to pct(costs, 0.5) / 1000.0, "p95us" to pct(costs, 0.95) / 1000.0, "maxus" to (costs.maxOrNull() ?: 0) / 1000.0,
-                "logLinesPerPair" to DebugLog.getFullAll().size.toDouble() / n, "suppressedByLean" to NoteLogTuning.suppressed)
-            r.close()
-        }
-        NoteLogTuning.lean = false
+        // Per-note log lines are never built since the diagnostics cleanup (former LEAN mode is permanent): one measurement.
+        val r = rig(false); val n = 3000; val costs = ArrayList<Long>(n)
+        repeat(n) { i -> val k = 60 + i % 24; val t0 = System.nanoTime(); r.noteOn(k); r.noteOff(k); costs.add(System.nanoTime() - t0) }
+        report("logging_cost_minimal", "pairs" to n, "p50us" to pct(costs, 0.5) / 1000.0, "p95us" to pct(costs, 0.95) / 1000.0, "maxus" to (costs.maxOrNull() ?: 0) / 1000.0,
+            "logLinesPerPair" to DebugLog.getFullAll().size.toDouble() / n)
+        r.close()
     }
 
     // ---------------------------------------------------------------- sensitivity: native call cost vs backlog (MODEL, not measurement)

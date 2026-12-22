@@ -82,7 +82,7 @@ object DebugLog {
     }
     @Volatile private var longText: String = ""
     @JvmStatic fun add(msg: String) {
-        if (com.yourapp.yamahaarranger.audio.DiagMinimal.dropLog(msg)) return // DIAG_MINIMAL: HOT line dropped before timestamp, lock and retention
+        if (com.yourapp.yamahaarranger.audio.HotLogFilter.drop(msg)) return // per-event / per-chord lines are not kept (diagnostics minimal)
         val diagnostic = timing?.takeIf { it.active }
         val began = if (diagnostic != null) System.nanoTime() else 0L
         val formatter = timestamp.get()
@@ -1426,11 +1426,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    /** A/B: B skips the keyboard NOTE log lines (measured ~0.6 ms each on the MIDI thread). Not persisted. */
-    fun setLeanNoteLog(on: Boolean) {
-        com.yourapp.yamahaarranger.audio.NoteLogTuning.lean = on
-        com.yourapp.yamahaarranger.audio.NoteLogTuning.resetCounter()
-    }
     // ---- METRONOME (click generator after BASSMIDI; Follow mode reads the Style clock; no MIDI, no Style/ACMP/ownership impact) ----
     private val styleClock = com.yourapp.yamahaarranger.audio.ArrangerBrainClock(arrangerBrain)
     private val metronome = com.yourapp.yamahaarranger.audio.MetronomeController(
@@ -1452,7 +1447,6 @@ class MainViewModel @Inject constructor(
     /** Packed beat counter (beatSeq shl 2 or accent level) for the visual indicator; one atomic read. */
     fun metronomeBeat(): Long = audioEngine.metronomeBeat()
 
-    fun leanNoteLog(): Boolean = com.yourapp.yamahaarranger.audio.NoteLogTuning.lean
 
     /** Path A (live render) vs path B (isolated decode) for the next RIGHT note; style must be stopped. */
     suspend fun armLiveOnset(): String = withContext(Dispatchers.Default) {
@@ -1789,7 +1783,6 @@ class MainViewModel @Inject constructor(
     suspend fun compactPartPresenceReport(): String = arrangerBrain.compactPartPresenceReport()
 
     private var pcmSessionUiMark = "PCM_SESSION_UI status=UNMARKED"
-    fun setR22ShadowEnabled(value:Boolean) { if(!uiState.value.isPlaying) com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.setEnabled(value) }
     fun r22ShadowReport():String = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.report()
     // CPV Style Voice Inspector: read-only style requests and native channel bindings.
     fun styleVoiceRequests(): List<com.yourapp.yamahaarranger.style.StyleVoiceRequest> =
@@ -2190,58 +2183,11 @@ class MainViewModel @Inject constructor(
     // LATENCY_PROBE: statistics only; both calls are safe during playback but belong off the realtime path.
     fun latencyReport(): String = audioEngine.latencyReport()
     fun latencyReset() = audioEngine.latencyReset()
-    // P-A EXPERIMENT: Inspector-only toggle; refused while the Style plays (switch only when stopped).
-    fun paDiagnosticModeLabel(): String = audioEngine.paDiagnosticModeLabel()
-    /** Inspector RESET LATENCY: the existing probe reset plus the P-A counters and the xrun baseline. */
+    /** Inspector RESET LATENCY: the probe reset plus the xrun baseline. */
     fun latencyResetAll() { audioEngine.latencyReset(); audioEngine.paReset() }
-    // P-B0.1 TARGETED PROBES: Inspector-only on/off (observer only; safe at any time, switched only while stopped for clean runs).
-    fun pbProbesLabel(): String = if (audioEngine.pbProbesEnabled()) "ON" else "OFF"
-    // P-B1a EXPERIMENT: Inspector-only, switched only while the Style is stopped.
-    fun pb1aLabel(): String = if (audioEngine.pb1aDrumBindCache()) "ON" else "OFF"
-    fun togglePb1a(): Boolean {
-        if (arrangerBrain.state.value.isPlaying) return false
-        audioEngine.setPb1aDrumBindCache(!audioEngine.pb1aDrumBindCache())
-        return true
-    }
-    // P-B0.2 EXPERIMENT: Inspector-only, switched only while the Style is stopped.
-    fun pb02Label(): String = if (audioEngine.pb02Enabled()) "ON" else "OFF"
-    fun togglePb02(): Boolean {
-        if (arrangerBrain.state.value.isPlaying) return false
-        audioEngine.setPb02Enabled(!audioEngine.pb02Enabled())
-        return true
-    }
-    fun togglePbProbes(): Boolean {
-        if (arrangerBrain.state.value.isPlaying) return false
-        if (com.yourapp.yamahaarranger.audio.DiagMinimal.on) return false // DIAG_MINIMAL owns this toggle while ON
-        audioEngine.setPbProbesEnabled(!audioEngine.pbProbesEnabled())
-        return true
-    }
-    fun togglePaDiagnosticMode(): Boolean {
-        if (arrangerBrain.state.value.isPlaying) return false
-        if (com.yourapp.yamahaarranger.audio.DiagMinimal.on) return false // DIAG_MINIMAL owns this toggle while ON
-        audioEngine.setPaDiagnosticMode(if (audioEngine.paDiagnosticMode() == 1) 0 else 1)
-        return true
-    }
-    // DIAGNOSTICS_MINIMAL EXPERIMENT (Stage 1): one switch, refused while the Style plays; OFF restores the saved toggles.
-    // Temporary Inspector button: DiagMinimalToggle (Eksperimen row). Observer-only (see DiagMinimal in PcmSessionControls.kt).
-    private val diagMinimalPort = object : com.yourapp.yamahaarranger.audio.DiagMinimal.Port {
-        override fun playing() = arrangerBrain.state.value.isPlaying || uiState.value.isPlaying
-        override fun paMode() = audioEngine.paDiagnosticMode()
-        override fun setPaMode(mode: Int) = audioEngine.setPaDiagnosticMode(mode)
-        override fun pbProbes() = audioEngine.pbProbesEnabled()
-        override fun setPbProbes(enabled: Boolean) = audioEngine.setPbProbesEnabled(enabled)
-        override fun shadow() = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.enabled
-        override fun setShadow(enabled: Boolean) = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.setEnabled(enabled)
-        override fun setNative(enabled: Boolean) = audioEngine.setDiagMinimalNative(enabled)
-        override fun nativeOn() = audioEngine.diagMinimalNative()
-    }
-    fun setDiagMinimal(on: Boolean): Boolean = com.yourapp.yamahaarranger.audio.DiagMinimal.set(on, diagMinimalPort)
-    fun diagMinimalLabel(): String = com.yourapp.yamahaarranger.audio.DiagMinimal.status(diagMinimalPort)
-    fun toggleDiagMinimal(): Boolean = setDiagMinimal(!com.yourapp.yamahaarranger.audio.DiagMinimal.on)
-    fun r22ShadowEnabled(): Boolean = com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.enabled
-    // CLEAN UI: without diagnostic buttons the minimal diagnostic setup is the startup state (P-A OPTIMIZED, P-B0.1 OFF,
-    // R2-2 shadow observe OFF, native observer gates ON). Observer-only: host-proven identical events, MIDI OUT and PCM.
-    init { if (!DiagUi.VISIBLE) setDiagMinimal(true) }
+    // R2-2 drum kit shadow (observer of the drum resolver) is finished: its FROZEN runtime stays, observation is OFF from startup.
+    // DrumKitShadowRuntime.prepare/resolveAB (the sound path of Drum AB) are unchanged.
+    init { com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.setEnabled(false) }
     fun drumABResolved():Boolean = audioEngine.drumABResolved
     fun setDrumABMode(resolved:Boolean):Boolean = !uiState.value.isPlaying && arrangerBrain.setDrumABMode(resolved)
     fun markPcmSession(): Long {

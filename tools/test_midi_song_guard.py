@@ -32,7 +32,11 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'tests/rtdiag/Pb02ClassifierTest.kt', 'tests/rtdiag/Pb02EventIdentityRtTest.kt',
            # DIAGNOSTICS_MINIMAL Stage 1 (diagnostics/DIAGNOSTICS_MINIMAL_STAGE1.md): native flag header, temporary Inspector button and tests (gates pinned below)
            C + 'diag_minimal.h', J + 'ui/DiagMinimalToggle.kt', 'tests/diag_minimal_native_test.cpp', 'tests/diag_minimal_force_on.h',
-           'tests/diag_minimal_real_bass_test.cpp', 'tests/rtdiag/DiagMinimalTest.kt'}
+           'tests/diag_minimal_real_bass_test.cpp', 'tests/rtdiag/DiagMinimalTest.kt',
+           # DIAGNOSTICS CLEANUP (diagnostics/DIAGNOSTICS_CLEANUP.md): finished experiments removed; every removed line is pinned below
+           'app/build.gradle.kts', J + 'ui/LatencyAbOverlay.kt', J + 'ui/ToolPanels.kt', 'tests/rtdiag/RealtimeMidiStressTest.kt',
+           'tests/cleanup_identity_real_bass_test.cpp', 'tests/rtdiag/CleanupIdentityDumpTest.kt',
+           'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
 assert not extra, 'Unapproved file changed: ' + ', '.join(sorted(extra))
@@ -57,9 +61,17 @@ def removed(f): return [l[1:].strip() for l in git('diff', '-U0', BASE, '--', f)
 AEM_ALLOWED = ['fun allNotesOff() { DebugLog.traceAudio("ALL_NOTES_OFF"); bridge.nativeAllNotesOff() }']   # V1C: + noteTap?.allStopped()
 # E343 AUTO: the two router calls now go through e343Out (ORIGINAL returns its input unchanged)
 MIM_ALLOWED = ['fun setMixerControllers(channel: Int, pairs: IntArray) = mixerOutput.update(channel, pairs)', 'mixerOutput.program(channel, program, bankMsb, bankLsb)']
+# DIAGNOSTICS CLEANUP: the ONLY removals allowed beyond the lists above are the reviewed diagnostic lines, pinned as the SHA-256 of
+# the sorted removed lines per file (per-note / sampled logs, the P-A LEGACY log block, LEAN, the R2-2 toggle, CHORD TEST, the overlays).
+import hashlib as _h
+def _sha(lines): return _h.sha256('\n'.join(sorted(lines)).encode()).hexdigest()
+CLEANUP_REMOVED = {J + 'yamahaarranger/audio/AudioEngineManager.kt': '4ac17fe2ffc04641744fb6b7517021100674fa21ff30cb1402f8cd76579d4d4d',
+                   C + 'bassmidi_player.cpp': '86cc4a7963f2bb289d19765b7ed45975da290923f8dc796c4fa7fea7b5c7fef0'}
+CLEANUP_VM_REMOVED = '5a0a49fb8b3be4a625e97695f20407557c72748e69920d6c7159b8ede76470f3'
+CLEANUP_SX_REMOVED = '6ed003f9097ea8f2648a88569b163ff7f4fe91f2d883134e952998bd0a3086c3'
 for f in ADDITIVE:
     r = [x for x in removed(f) if not (f.endswith('AudioEngineManager.kt') and x in AEM_ALLOWED) and not (f.endswith('MidiInputManager.kt') and x in MIM_ALLOWED)]
-    assert not r, f + ': only additions allowed, removed ' + (r[0][:100] if r else '')
+    assert not r or (f in CLEANUP_REMOVED and _sha(r) == CLEANUP_REMOVED[f]), f + ': only additions (or the pinned cleanup removals) allowed, removed ' + (r[0][:100] if r else '')
 VM_ALLOWED = {'fun onStartStop() = arrangerBrain.startStop()',
               # V1C: the on-screen keyboard sink calls the VirtualKeyRouter (lower area = USB ACMP/LEFT policy) instead of the RIGHT path directly
               'if (picked != null) applySplit(picked) else base.noteOn(pitch, velocity127)',
@@ -74,13 +86,18 @@ if 'val ok = midiInputManager.connectFirstAvailableDevice()' in vm_removed:
     for x in VM_ROUTING_BODY:
         assert x in vm_removed, 'VM routing body: ' + x
         vm_removed.remove(x)
-assert set(vm_removed) <= VM_ALLOWED, vm_removed
+assert set(vm_removed) <= VM_ALLOWED or _sha([x for x in vm_removed if x not in VM_ALLOWED]) == CLEANUP_VM_REMOVED, vm_removed
 SX_BAR = [x for x in removed(J + 'ui/SxMainScreen.kt') if x.startswith('@Composable private fun SxMidiBar(')]
 SX_SETTINGS = 'Spacer(Modifier.width(4.dp)); SxToolButton("SETTINGS", DeviceRoutingHost.visible, height, compact, DeviceRoutingHost::toggle); Spacer(Modifier.width(8.dp));'
 if SX_BAR:   # DEVICE ROUTING V1: the bar line may only gain the SETTINGS button
     sx = (ROOT / J / 'ui/SxMainScreen.kt').read_text()
-    assert SX_BAR[0].replace('Spacer(Modifier.width(8.dp));', SX_SETTINGS, 1) in sx, 'SxMidiBar changed beyond the SETTINGS button'
-assert sorted(x for x in removed(J + 'ui/SxMainScreen.kt') if x not in SX_BAR) in ([], sorted(['onInspector: () -> Unit', 'onInspector = onOpenInspector'])), removed(J + 'ui/SxMainScreen.kt')
+    _bar = SX_BAR[0].replace('Spacer(Modifier.width(8.dp));', SX_SETTINGS, 1)
+    # DIAGNOSTICS CLEANUP: the LATENCY and RIGHT DIAG tool buttons are the only other change allowed on that line
+    _bar = _bar.replace(' SxToolButton("LATENCY", ToolPanels.latency, height, compact, ToolPanels::toggleLatency); Spacer(Modifier.width(4.dp));', '', 1)
+    _bar = _bar.replace(' SxToolButton("RIGHT DIAG", ToolPanels.diag, height, compact, ToolPanels::toggleDiag); Spacer(Modifier.width(4.dp));', '', 1)
+    assert _bar in sx, 'SxMidiBar changed beyond the SETTINGS button and the removed diagnostic tool buttons'
+_sx_removed = sorted(x for x in removed(J + 'ui/SxMainScreen.kt') if x not in SX_BAR and x not in ('onInspector: () -> Unit', 'onInspector = onOpenInspector'))
+assert not _sx_removed or _sha(_sx_removed) == CLEANUP_SX_REMOVED, removed(J + 'ui/SxMainScreen.kt')
 # Song invariants
 song = ''.join((ROOT / J / 'yamahaarranger/song' / n).read_text() for n in ['Smf.kt', 'SongTimeline.kt', 'SongPlayer.kt', 'SongOutputs.kt'])
 assert 'allNotesOff' not in song and 'allNotesOff' not in (ROOT / J / 'ui/SongPage.kt').read_text(), 'the Song never sends All Notes Off'
@@ -150,67 +167,29 @@ assert 'if (wantDevice > 0) builder.setDeviceId(wantDevice);' in ae and 'builder
 assert 'midiInputManager.e343Out.setMode(mode)' not in vm and 'e343ApplyEffective()' in vm, 'E343 profile only on a confirmed PSR-E343 MIDI OUT device'
 assert 'fun connectRouting(' in mim and 'port.send(byteArrayOf((0xB0 or ch).toByte(), 123, 0), 0, 3)' in mim, 'old MIDI OUT device released before switching'
 print('MIDI SONG GUARD PASS changed=' + ','.join(sorted(changed)))
-# P-A experiment pins: the mode gates diagnostics only (two call sites, after the BASSMIDI event), never the scheduler / router / CASM.
-_pa = (ROOT / C / 'bassmidi_player.cpp').read_text()
-assert _pa.count('pa_mode::optimized()') == 2, 'P-A: OPTIMIZED may gate only logAudioPath and the AUDIO OFF line'
-_lap = _pa[_pa.index('void BassMidiPlayer::logAudioPath'):_pa.index('void BassMidiPlayer::noteOn(')]
-assert _lap.index('pa_mode::optimized()') > _lap.index('++presence.attempts'), 'P-A: counters stay before the OPTIMIZED return'
-_on = _pa[_pa.index('void BassMidiPlayer::noteOn('):_pa.index('void BassMidiPlayer::noteOff(')]
-assert 'pa_mode::optimized' not in _on and 'const bool sent = send(channel, MIDI_EVENT_NOTE,' in _on, 'P-A: NOTE ON dispatch is mode-independent'
-for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'midi'):
-    for _f in (ROOT / _d).rglob('*.kt'):
-        assert 'PaDiagnostic' not in _f.read_text() and 'pa_mode' not in _f.read_text(), 'P-A must not reach ' + str(_f)
-print('P-A GUARD PASS')
-# P-B0.1 pins: probes are observer-only. Every Scope is declared before its lock and closed after it; no probe in the Kotlin engine dirs.
-_pb = (ROOT / C / 'bassmidi_player.cpp').read_text()
-assert _pb.count('pb01::Scope pbScope_(') == 6 and _pb.count('pbScope_.locked();') == 6, 'P-B0.1: exactly the six reviewed lock sites'
-assert _pb.count('pb01::FontsTimer pbFonts_;') == 1 and _pb.count('pb01::setFontsDone(') == 1, 'P-B0.1: one applyFonts timer, one SetFonts stamp'
-for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'midi'):
-    for _f in (ROOT / _d).rglob('*.kt'):
-        assert 'pb01' not in _f.read_text() and 'pbRole' not in _f.read_text(), 'P-B0.1 must not reach ' + str(_f)
-print('P-B0.1 GUARD PASS')
-# P-B1a pins: the cache only short-circuits bindDrumAB on an identical, verified binding with exact live readback; default OFF.
-_b = (ROOT / C / 'bassmidi_player.cpp').read_text()
-_bind = _b[_b.index('bool BassMidiPlayer::bindDrumAB('):_b.index('bool BassMidiPlayer::bindDrumManual(')]
-assert _b.count('pb1a::on()') == 1 and 'pb1a::on()' in _bind, 'P-B1a: the flag is read only inside bindDrumAB'
-assert '!pb1a::tableStale.load(std::memory_order_relaxed) && prev.verified && prev.font && !pdta.empty() && prev.pdta==pdta && prev.rawBank==bank && prev.pc==pc' in _bind and 'live.preset==pc' in _bind, 'P-B1a: skip guard unchanged'
-assert 'inline std::atomic<int> mode{0};' in (ROOT / C / 'pb1a_drum_bind_cache.h').read_text(), 'P-B1a: default OFF'
-print('P-B1a GUARD PASS')
-# P-B0.2 pins: observer-only, default OFF, never reaches the Style engine / CASM / P1 file.
-_p2 = (ROOT / J / 'yamahaarranger/audio/PcmSessionControls.kt').read_text()
-assert 'object Pb02 {\n    @Volatile var enabled = false; private set' in _p2, 'P-B0.2: default OFF'
-for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'style', J + 'yamahaarranger/style'):
-    for _f in (ROOT / _d).rglob('*.kt'):
-        assert 'Pb02' not in _f.read_text(), 'P-B0.2 must not reach ' + str(_f)
-print('P-B0.2 GUARD PASS')
-# DIAGNOSTICS_MINIMAL pins: observer-only gates at the reviewed sites; default OFF; never the ledger, a BASSMIDI event, a stream/DSP
-# creation, measured balance gain, resolveAB/prepare or any FROZEN file.
-_dm = (ROOT / C / 'bassmidi_player.cpp').read_text()
-assert 'inline std::atomic<int> on{0};' in (ROOT / C / 'diag_minimal.h').read_text(), 'DIAG_MINIMAL: native default OFF'
-assert _dm.count('diag_minimal::') == 8 and _dm.count('dmHeadroom_') == 5, 'DIAG_MINIMAL: exactly the reviewed native gate sites (send CC log 2, render headroom 2 + 3 dmHeadroom_ blocks, role tap 2, measured balance headroom 2)'
-_send = _dm[_dm.index('bool BassMidiPlayer::send('):_dm.index('void BassMidiPlayer::logAudioPath')]
-assert _send.index('const bool sent = BASS_MIDI_StreamEvent(') < _send.index('diag_minimal::') and 'if (diag_minimal::active()) diag_minimal::skippedCcLog(); else' in _send, 'DIAG_MINIMAL: send() gates only the AUDIO CC line after the event'
-_lap2 = _dm[_dm.index('void BassMidiPlayer::logAudioPath'):_dm.index('void BassMidiPlayer::noteOff(')]
-assert 'diag_minimal' not in _lap2, 'DIAG_MINIMAL: the audio_path NOTE ON/OFF ledger is not gated (M3/M4 deferred)'
-_mb = _dm[_dm.index('void CALLBACK BassMidiPlayer::measuredBalanceTap'):_dm.index('void BassMidiPlayer::clearMeasuredBalance')]
-_ramp = '    if(buffer)static_cast<MeasuredBalance*>(user)->ramp.process(static_cast<float*>(buffer),length/sizeof(float));'
-assert _ramp in _mb and 'diag_minimal' not in _mb.split(_ramp)[0].splitlines()[-1], 'DIAG_MINIMAL: measured balance gain (ramp.process) is never gated'
-_rm = _dm[_dm.index('void BassMidiPlayer::updateRolePcmMeter'):_dm.index('void BassMidiPlayer::observeRolePcmNote')]
-assert 'diag_minimal' not in _rm, 'DIAG_MINIMAL: role meter stream / DSP attachment unchanged'
-_dmk = (ROOT / J / 'yamahaarranger/audio/PcmSessionControls.kt').read_text()
-assert 'object DiagMinimal {\n    @Volatile var on = false' in _dmk and 'if (port.playing()) { refusals.incrementAndGet(); return false }' in _dmk, 'DIAG_MINIMAL: default OFF, refused while playing'
-for _d in (J + 'yamahaarranger/arranger', J + 'arranger', J + 'style', J + 'yamahaarranger/style', J + 'chord'):
-    for _f in (ROOT / _d).rglob('*.kt'):
-        assert 'DiagMinimal' not in _f.read_text() and 'diag_minimal' not in _f.read_text(), 'DIAG_MINIMAL must not reach ' + str(_f)
-_tg = (ROOT / J / 'ui/DiagMinimalToggle.kt').read_text()
-assert 'OutlinedButton(enabled = !busy && !playing,' in _tg and 'label = status()' in _tg, 'DIAG_MINIMAL button: locked while playing, label read back from the real state'
-_ins = (ROOT / J / 'ui/Sf2StyleInspectorScreen.kt').read_text()
-assert _tg.splitlines()[0] == _ins.splitlines()[0], 'DIAG_MINIMAL button: same Kotlin package as the Inspector (the desktop harness cannot see this; the Android build can)'
-assert _ins.count('DiagMinimalToggle(') == 1 and 'DiagMinimalToggle(playing = state.isPlaying, busy = exportBusy, status = viewModel::diagMinimalLabel, toggle = viewModel::toggleDiagMinimal,' in _ins, 'DIAG_MINIMAL button: one Inspector call site wired to the ViewModel'
-# CLEAN UI (experiment/clean-ui): one switch hides the diagnostic entry points and makes DIAG MINIMAL the startup state.
-assert 'const val VISIBLE = false' in _tg and 'val HIDDEN_TOOLS = setOf("LATENCY", "RIGHT DIAG")' in _tg and 'const val HIDDEN_TAB = "UTILITY"' in _tg, 'CLEAN UI: switch and hidden set pinned'
-_sx = (ROOT / J / 'ui/SxMainScreen.kt').read_text()
-assert _sx.count('DiagUi.') == 5 and 'if (!DiagUi.VISIBLE && label in DiagUi.HIDDEN_TOOLS) return' in _sx and 'if (DiagUi.VISIBLE) { // CLEAN UI: Inspector icon hidden' in _sx, 'CLEAN UI: only the reviewed hide sites in SxMainScreen'
-_vm2 = (ROOT / J / 'ui/MainViewModel.kt').read_text()
-assert _vm2.count('init { if (!DiagUi.VISIBLE) setDiagMinimal(true) }') == 1, 'CLEAN UI: DIAG MINIMAL at startup only through the reviewed switch'
-print('DIAG_MINIMAL GUARD PASS')
+# DIAGNOSTICS CLEANUP pins (experiment/diag-cleanup): the finished experiments are gone, their minimal behaviour is permanent,
+# the sound path is untouched, and nothing reached the Style engine / CASM / P1 file.
+for _gone in ('pa_diag_mode.h', 'pb01_probe.h', 'pb1a_drum_bind_cache.h', 'diag_minimal.h'):
+    assert not (ROOT / C / _gone).exists(), 'CLEANUP: experiment header still present: ' + _gone
+for _f in (ROOT / C).glob('*.[ch]*'):
+    _t = _f.read_text(errors='ignore')
+    assert not any(k in _t for k in ('pa_mode::', 'pb01::', 'pb1a::', 'diag_minimal::')), 'CLEANUP: experiment code left in ' + _f.name
+for _f in (ROOT / 'app/src/main/java').rglob('*.kt'):
+    _t = _f.read_text()
+    assert not any(k in _t for k in ('Pb02', 'DiagMinimal', 'DiagUi', 'pbRole', 'nativePb', 'PaDiagnostic', 'LatencyAbOverlay(')), 'CLEANUP: experiment code left in ' + _f.name
+_c = (ROOT / C / 'bassmidi_player.cpp').read_text()
+_lap = _c[_c.index('void BassMidiPlayer::logAudioPath'):_c.index('void BassMidiPlayer::noteOn(')]
+assert 'LOGI(' not in _lap and 'LOGE(' not in _lap and _lap.rstrip().endswith('if (d.summaryDue(now)) d.resetSummary();\n}'.rstrip()), 'CLEANUP: no log under the note lock (former P-A OPTIMIZED is permanent)'
+_on = _c[_c.index('void BassMidiPlayer::noteOn('):_c.index('void BassMidiPlayer::noteOff(')]
+assert 'const bool sent = send(channel, MIDI_EVENT_NOTE,' in _on, 'CLEANUP: NOTE ON dispatch unchanged'
+_mb = _c[_c.index('void CALLBACK BassMidiPlayer::measuredBalanceTap'):_c.index('void BassMidiPlayer::clearMeasuredBalance')]
+assert '    if(buffer)static_cast<MeasuredBalance*>(user)->ramp.process(static_cast<float*>(buffer),length/sizeof(float));' in _mb, 'CLEANUP: measured balance gain unchanged'
+_bind = _c[_c.index('bool BassMidiPlayer::bindDrumAB('):_c.index('bool BassMidiPlayer::bindDrumManual(')]
+assert 'auto& b=drumABBindings_[ch-8];b={};b.section=section;' in _bind, 'CLEANUP: drum AB binding always rebinds (former P-B1a OFF)'
+_k = (ROOT / J / 'yamahaarranger/audio/PcmSessionControls.kt').read_text()
+assert 'fun skip(): Boolean = true' in _k and 'object HotLogFilter' in _k, 'CLEANUP: per-note / HOT log lines never kept'
+assert 'if (com.yourapp.yamahaarranger.audio.HotLogFilter.drop(msg)) return' in (ROOT / J / 'ui/MainViewModel.kt').read_text(), 'CLEANUP: DebugLog filter'
+assert 'init { com.yourapp.yamahaarranger.arranger.DrumKitShadowRuntime.setEnabled(false) }' in (ROOT / J / 'ui/MainViewModel.kt').read_text(), 'CLEANUP: R2-2 shadow observe OFF at startup'
+_g = (ROOT / 'app/build.gradle.kts').read_text()
+assert 'arguments += listOf("-DYAMAHA_COMPATIBLE_PERCUSSION=ON") }' in _g and 'ROLE_PCM_METERS' not in _g, 'CLEANUP: device build keeps percussion lanes, drops the diagnostic PCM meters'
+print('DIAGNOSTICS CLEANUP GUARD PASS')
