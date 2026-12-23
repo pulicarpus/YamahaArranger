@@ -46,22 +46,31 @@ are not touched, and there is no work while playing. The Style browser accepts `
 - Hammer, slide, harmonics, strum and fret noise cannot be reproduced by an ordinary voice.
 - An external keyboard that does have Mega Voices also receives the ordinary version.
 
-## Open: chord rules of SFF2 (`CasmNoteTransformer.kt`, FROZEN; measured with a prototype outside the repository, not applied)
+## Chord rules of SFF2 (`CasmNoteTransformer.kt`, FROZEN; changed with the user's permission of 2026-12-23)
 
-Measured on all 575 Styles with 7 chords (Cm, Am, Dm7, G7, F, C, Bdim):
+`megavoice/Sff2ChordRules.kt` marks the chord parts (destinations 10 to 15) of files with `Ctb2` tables at load (`ntt or 0x40`; diagnostic lines therefore show NTT 65 for 1). Only marked
+parts use the new rules. SFF1 Styles are returned as the same object, and the old code gave the same note in 328,648,320 compared cases. Of the user's PSR-910 set 842 files are SFF2, 513 SFF1.
 
-- **Guitar rule (NTR 2), 337 Styles.** The source keys C F G A B are the bass and four strings, not pitches (almost every strum is `F G A B`). The present code treats them as pitches:
-  71 % of the four-string strums (166,920 of 233,688) lose strings to a doubled note. Prototype: 80. Its Am is A E A C E, its F is F F A C F, as on a real guitar.
-- **Melody rule (NTT 1) with root transposition, 497 Styles on the Bass.** The third does not follow the chord: 35,192 of 497,952 bass notes play a major third on a minor chord or a similar clash. Prototype: 66.
-- **NTT 3 to 10 (melodic, harmonic, natural minor, Dorian, each with a "5th" form).** SFF2 numbers them differently from SFF1 (3 is melodic minor in SFF2, bass in SFF1); 6 to 10 do nothing now.
-  The use in the files confirms the numbering: 3, 5, 7, 9 are in Intros and Endings, 4, 6, 8, 10 in Mains and Fills, as Yamaha's manual describes.
-- **Bass On.** A slash chord (C/E) moves the bass only for NTT 3 today, so the bass of these Styles stays on the chord root.
+Measured on all 575 Styles with 7 chords (Cm, Am, Dm7, G7, F, C, Bdim); a clash is a major third on a minor chord or similar:
+
+| Rule | Before | After |
+|---|---|---|
+| Guitar (NTR 2, 337 Styles): the source keys C F G A B are the bass and four strings, not pitches. Four-string strums with a doubled note, of 233,688 | 166,920 | 80 |
+| Melody (NTT 1), Bass, 497 Styles, 497,952 notes: third, fifth, seventh follow the chord. Clashes | 35,192 | 66 |
+| Melody (NTT 1), other parts, 303 Styles: clashes | 42,734 | 6 |
+| NTT 3 to 10 (melodic, harmonic, natural minor, Dorian, each with a "5th" form), mainly Intros and Endings: clashes | 49,672 | 19,603 (scale passing notes remain) |
+| Bass On, C/E, 163,457 notes of the Bass: notes on E | 8,354 | 80,398 in AI Fingered, 8,334 in the other modes |
+
+- NTT numbers differ from SFF1 (3 is melodic minor in SFF2, bass in SFF1). The use in the files confirms it: 3, 5, 7, 9 are in Intros and Endings, 4, 6, 8, 10 in Mains and Fills, as Yamaha's manual describes.
+- Slash bass works in AI Fingered only, because the app's other modes also report the lowest key of an ordinary inversion as the bass. It moves the Bass part and the bass string of guitars.
+  Other parts with Bass On stay on the chord: 36 % of their attacks are chords, which would become one repeated note.
+- Yamaha describes these rules in words and does not publish the tables. The exact guitar fingerings and the seventh of plain triads (left unchanged) are this app's reading.
 
 Sources: [PSR-SX900/SX700 Reference Manual](https://data.yamaha.com/files/download/other_assets/7/1279207/psrsx900_en_rm_b0.pdf) (NTR/NTT pages 26 to 28), Yamaha Data Lists PSR-S970/S770 and Tyros4 (Mega Voice Map).
 
 ## Tests
 
-`tests/cpv/MegaVoicePreparationTest.kt` (7 tests).
+`tests/cpv/MegaVoicePreparationTest.kt` (7 tests), `tests/cpv/Sff2ChordRulesTest.kt` (5 tests).
 
 Playback on the production chain (mock synth, tempo 280, each Style in its own meter, prepared as in the app): all 575 Styles, every section reached through
 Main and Fill changes, 359,158 notes compared, 0 errors. With four runs in parallel 75 Styles showed differences; every one of them, run again alone, had none (one Style

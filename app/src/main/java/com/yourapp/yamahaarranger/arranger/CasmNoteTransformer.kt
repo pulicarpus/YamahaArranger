@@ -1,5 +1,7 @@
 package com.yourapp.yamahaarranger.arranger
 
+import com.yourapp.yamahaarranger.chord.ChordMode
+import com.yourapp.yamahaarranger.chord.ChordModeController
 import com.yourapp.yamahaarranger.chord.ChordQuality
 import com.yourapp.yamahaarranger.chord.DetectedChord
 import com.yourapp.yamahaarranger.style.CasmPolicyModel
@@ -16,6 +18,7 @@ object CasmNoteTransformer {
         val rootDelta = targetRoot - sourceRoot
         val ntr = policy.ntr and 0x7f
         val ntt = policy.ntt and 0x7f
+        if (ntt and SFF2 != 0) return sff2(note, chord, policy, sourceRoot, targetRoot, ntr, ntt and 0x3f)
 
         // Root Trans is a direct source-root -> play-root transposition.
         // Do not force the interval into +/-6 semitones: Yamaha applies the
@@ -47,6 +50,71 @@ object CasmNoteTransformer {
         // them by octaves to the nearest octave that fits the configured range.
         return applyNoteLimit(highKeyAdjusted, policy.noteLimitLow, policy.noteLimitHigh)
     }
+
+    // SFF2 RULES BEGIN (diagnostics/SX920_STYLE_SUPPORT.md). Used only for policies that carry the SFF2 mark set at load; SFF1 Styles never get here.
+    /** Internal mark in CasmPolicyModel.ntt: this policy came from an SFF2 (Ctb2) table, where the NTT numbers differ from SFF1. */
+    const val SFF2 = 0x40
+    private val MINOR_SOURCE = 8..18   // Yamaha source chord types: minor, min6, min7 ... dim7
+
+    private fun sff2(note: Int, chord: DetectedChord, policy: CasmPolicyModel, sourceRoot: Int, targetRoot: Int, ntr: Int, table: Int): Int? {
+        // Bass On follows a slash chord in AI Fingered only: the other modes also report the lowest key of an ordinary inversion.
+        val onBass = policy.bassOn && chord.bassNote.coerceIn(0, 11) != targetRoot && ChordModeController.mode.value == ChordMode.AiFingered
+        val base = if (ntr == 1) note else note + targetRoot - sourceRoot
+        val converted = when {
+            ntr == 2 -> guitar(note, chord, sourceRoot, onBass)
+            onBass && policy.destinationChannel == 10 -> nearestPitch(base, chord.bassNote.coerceIn(0, 11))   // other parts also play chords here: one note for all would be wrong
+            table == 0 -> base
+            table == 2 -> chordal(base, note, chord, sourceRoot, ntr)
+            else -> {
+                val degree = floorMod(note - sourceRoot, 12)
+                val shift = if (table == 1) melodyShift(degree, chord, policy.sourceChordType) else minorShift(degree, chord, policy.sourceChordType, table)
+                if (ntr == 1) nearestPitch(note, floorMod(targetRoot + degree + shift, 12)) else base + shift
+            }
+        }
+        return applyNoteLimit(applyHighKey(converted, targetRoot, policy.highKey, ntr), policy.noteLimitLow, policy.noteLimitHigh)
+    }
+
+    /** Melody: third, fifth and seventh of the source chord become those of the played chord; every other degree keeps its interval. */
+    private fun melodyShift(degree: Int, chord: DetectedChord, sourceType: Int): Int {
+        val tones = chord.quality.intervalsFromRoot
+        val third = if (sourceType in MINOR_SOURCE) 3 else 4
+        val target = when (degree) {
+            third -> tones.firstOrNull { it == 3 || it == 4 } ?: tones.firstOrNull { it == 5 || it == 2 } ?: 0
+            7 -> tones.firstOrNull { it in 6..8 } ?: 7
+            10, 11 -> tones.firstOrNull { it == 10 || it == 11 } ?: tones.firstOrNull { it == 9 } ?: degree
+            else -> degree
+        }
+        return target - degree
+    }
+
+    /** 3 melodic minor, 5 harmonic minor, 7 natural minor, 9 Dorian: major to minor lowers these degrees, minor to major raises them. Even numbers also move the fifth. */
+    private fun minorShift(degree: Int, chord: DetectedChord, sourceType: Int, table: Int): Int {
+        val tones = chord.quality.intervalsFromRoot
+        if (table % 2 == 0 && degree == 7) return (tones.firstOrNull { it in 6..8 } ?: 7) - 7
+        val targetMinor = 3 in tones
+        if ((sourceType in MINOR_SOURCE) == targetMinor) return 0
+        val moving = when (table) { 3, 4 -> THIRD; 5, 6 -> THIRD_SIXTH; 7, 8 -> THIRD_SIXTH_SEVENTH; 9, 10 -> THIRD_SEVENTH; else -> return 0 }
+        return if (targetMinor) (if (degree in moving) -1 else 0) else if (degree + 1 in moving) 1 else 0
+    }
+    private val THIRD = setOf(4); private val THIRD_SIXTH = setOf(4, 9); private val THIRD_SIXTH_SEVENTH = setOf(4, 9, 11); private val THIRD_SEVENTH = setOf(4, 11)
+
+    /** Guitar: source keys are strings, not pitches. C = bass string, F G A B = four strings that get four different, ascending chord notes. */
+    private fun guitar(note: Int, chord: DetectedChord, sourceRoot: Int, onBass: Boolean): Int {
+        val key = floorMod(note - sourceRoot, 12); val octave = note - key
+        val string = when (key) { 0 -> -1; 5 -> 0; 7 -> 1; 9 -> 2; 11 -> 3; else -> return guitarFallback(note, chord, sourceRoot) }
+        val chordTones = chord.quality.intervalsFromRoot.map { floorMod(chord.rootNote + it, 12) }
+        val pitches = (octave - 12..octave + 31).filter { it in 0..127 && it % 12 in chordTones }
+        var first = -1; var bestDistance = Int.MAX_VALUE
+        for (i in 0..pitches.size - 4) {
+            val distance = kotlin.math.abs(pitches[i] + pitches[i + 1] + pitches[i + 2] + pitches[i + 3] - 4 * (octave + 9))
+            if (distance < bestDistance) { first = i; bestDistance = distance }
+        }
+        if (first < 0) return guitarFallback(note, chord, sourceRoot)
+        if (string >= 0) return pitches[first + string]
+        val bass = nearestPitch(octave - 4, (if (onBass) chord.bassNote else chord.rootNote).coerceIn(0, 11))
+        return if (bass >= pitches[first]) bass - 12 else bass
+    }
+    // SFF2 RULES END
 
     private fun chordal(
         base: Int,

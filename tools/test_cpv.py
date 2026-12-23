@@ -22,7 +22,7 @@ CPV_SOURCES = [
     MAIN / 'yamahaarranger/browser/VoiceGroups.kt',
     MAIN / 'yamahaarranger/style/StyleVoiceEditorOps.kt',
     MAIN / 'yamahaarranger/style/E343Compat.kt',
-    MAIN / 'yamahaarranger/megavoice/MegaVoicePreparation.kt',
+    MAIN / 'yamahaarranger/megavoice/MegaVoicePreparation.kt', MAIN / 'yamahaarranger/megavoice/Sff2ChordRules.kt',
     ROOT / 'app/src/main/java/com/yourapp/ui/RotaryKnobMath.kt',
     MAIN / 'yamahaarranger/song/Smf.kt', MAIN / 'yamahaarranger/song/SongTimeline.kt', MAIN / 'yamahaarranger/song/SongPlayer.kt', MAIN / 'yamahaarranger/song/SongOutputs.kt', MAIN / 'yamahaarranger/song/SongMixer.kt', MAIN / 'yamahaarranger/song/SmfWriter.kt', MAIN / 'yamahaarranger/song/MidiRecorder.kt',
     MAIN / 'yamahaarranger/style/Sf2KeyCoverage.kt',

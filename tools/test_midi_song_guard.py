@@ -42,7 +42,7 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            J + 'ui/LivePicker.kt', J + 'ui/LiveControlScreen.kt', J + 'ui/BrowserLcd.kt',
            J + 'chord/ChordDetector.kt', 'tests/rtdiag/AiFingeredRtTest.kt',
            # MEGA VOICE (diagnostics/SX920_STYLE_SUPPORT.md): one pure load-time step before the Style reaches the arranger; pinned below
-           J + 'yamahaarranger/megavoice/MegaVoicePreparation.kt',
+           J + 'yamahaarranger/megavoice/MegaVoicePreparation.kt', J + 'yamahaarranger/megavoice/Sff2ChordRules.kt', J + 'yamahaarranger/arranger/CasmNoteTransformer.kt',
            'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
@@ -67,7 +67,21 @@ SECTION_STATE_LINES = [
 P1_BLOCK_SHA256 = '420be0459a22253116976a22dc6f040ad2e0b5bf09575aff043fdd8fb91d5f10'
 # AI FINGERED (diagnostics/AI_FINGERED_RESEARCH.md; allowed by the user 2026-12-22): the ONLY change inside chord/ is ChordDetector.kt, AI mode only.
 AI_FILE = J + 'chord/ChordDetector.kt'
-assert not git('diff', BASE, '--', *FROZEN, ':(exclude)' + P1_FILE, ':(exclude)' + AI_FILE).strip(), 'Style engine / CASM / style parser / router / E343 / DATA CONTROL changed'
+# SFF2 CHORD RULES (diagnostics/SX920_STYLE_SUPPORT.md; allowed by the user 2026-12-23): only additions, pinned as a whole file. Without the two imports, the
+# single SFF2 branch and the marked block, the file must be the baseline, so SFF1 Styles keep the old code.
+SFF2_FILE = J + 'yamahaarranger/arranger/CasmNoteTransformer.kt'
+SFF2_FILE_SHA256 = 'd5d778130a7442f5cce8997de1c87334cb55085647d13047ca45f0bca02633ae'
+_s2 = (ROOT / SFF2_FILE).read_text(); _s20 = git('show', BASE + ':' + SFF2_FILE)
+if _s2 != _s20:
+    import hashlib
+    assert hashlib.sha256(_s2.encode()).hexdigest() == SFF2_FILE_SHA256, 'SFF2 CHORD RULES: CasmNoteTransformer.kt is not the reviewed file'
+    _s2 = _s2[:_s2.index('    // SFF2 RULES BEGIN')] + _s2[_s2.index('    // SFF2 RULES END\n\n') + len('    // SFF2 RULES END\n\n'):]
+    for _l in ['import com.yourapp.yamahaarranger.chord.ChordMode\n', 'import com.yourapp.yamahaarranger.chord.ChordModeController\n',
+               '        if (ntt and SFF2 != 0) return sff2(note, chord, policy, sourceRoot, targetRoot, ntr, ntt and 0x3f)\n']:
+        assert _s2.count(_l) == 1, 'SFF2 CHORD RULES: ' + _l.strip()
+        _s2 = _s2.replace(_l, '')
+    assert _s2 == _s20, 'SFF2 CHORD RULES: the SFF1 code changed'
+assert not git('diff', BASE, '--', *FROZEN, ':(exclude)' + P1_FILE, ':(exclude)' + AI_FILE, ':(exclude)' + SFF2_FILE).strip(), 'Style engine / CASM / style parser / router / E343 / DATA CONTROL changed'
 _p1 = [l for l in git('diff', '-U0', BASE, '--', P1_FILE).splitlines() if l[:1] in '+-' and not l.startswith(('+++', '---'))]
 if _p1:
     import hashlib
@@ -221,6 +235,9 @@ for bad in ('import android', 'audioEngine', 'midiInputManager', 'arrangerBrain'
     assert bad not in _mv, 'MEGA VOICE: pure data step, timing untouched: ' + bad
 _crp = (ROOT / J / 'ui/ContentResolverProvider.kt').read_text()
 assert _crp.count('"sty", "prs", "sst" -> true') == 1 and _crp.count('"fps" -> true') == 1 and 'arrayOf("%.sty", "%.prs", "%.sst", "%.fps")' in _crp, 'STYLE FILES: .sty .prs .sst .fps'
+_s2r = (ROOT / J / 'yamahaarranger/megavoice/Sff2ChordRules.kt').read_text()
+assert _vmv.count('Sff2ChordRules.prepare(ready, bytes)') == 1 and _vmv.index('Sff2ChordRules.prepare(ready, bytes)') < _vmv.index('arrangerBrain.loadStyle(parsed)'), 'SFF2 CHORD RULES: marked once, at load'
+assert 'if (!contains(file, "Ctb2") || contains(file, "Ctab")) return style' in _s2r and 'if (p.destinationChannel in 10..15) p.copy(ntt = p.ntt or CasmNoteTransformer.SFF2) else p' in _s2r, 'SFF2 CHORD RULES: SFF2 files, chord parts only'
 # APK UPDATE KEY: the repository is public; the key and its password only ever come from the build machine
 _gr = (ROOT / 'app/build.gradle.kts').read_text(); _wf = (ROOT / '.github/workflows/midi-song-quick-apk.yml').read_text()
 assert not [p for p in git('ls-files').split('\n') if p.lower().endswith(('.p12', '.jks', '.keystore', '.pfx')) or 'kunci-apk' in p.lower()], 'APK KEY: key file in Git'

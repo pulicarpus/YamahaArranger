@@ -2253,7 +2253,7 @@ class MainViewModel @Inject constructor(
                     // Newer Yamaha Styles (PSR-SX, Genos): Mega Voice parts become ordinary notes once, before anything plays.
                     val (ready, mega) = com.yourapp.yamahaarranger.megavoice.MegaVoicePreparation.prepare(raw)
                     if (mega.changed) DebugLog.add("MEGA VOICE voices=${mega.voices} velocities=${mega.velocities} noiseNotesRemoved=${mega.noiseNotes}")
-                    ready
+                    com.yourapp.yamahaarranger.megavoice.Sff2ChordRules.prepare(ready, bytes)
                 } }
                 if (parsed == null) { DebugLog.add("❌ Parse fail: $fileName"); return@launch }
                 audioEngine.readiness.operations.withLock {
