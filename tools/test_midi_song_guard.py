@@ -41,6 +41,8 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            # LIVE STYLE / VOICE LIST (diagnostics/LIVE_STYLE_VOICE_PICKER.md): the HOME browsers shown on the LIVE page; removed lines pinned below
            J + 'ui/LivePicker.kt', J + 'ui/LiveControlScreen.kt', J + 'ui/BrowserLcd.kt',
            J + 'chord/ChordDetector.kt', 'tests/rtdiag/AiFingeredRtTest.kt',
+           # MEGA VOICE (diagnostics/SX920_STYLE_SUPPORT.md): one pure load-time step before the Style reaches the arranger; pinned below
+           J + 'yamahaarranger/megavoice/MegaVoicePreparation.kt',
            'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
 PREFIX = (J + 'yamahaarranger/song/', J + 'yamahaarranger/e343out/', J + 'yamahaarranger/routing/', 'app/src/main/assets/e343/', 'tests/cpv/', 'tests/fixtures/midi/', 'tools/test_', 'tools/ui_preview/', 'diagnostics/', '.github/workflows/', 'docs/')
 extra = {p for p in changed if p not in ALLOWED and not p.startswith(PREFIX)}
@@ -93,9 +95,12 @@ CLEANUP_REMOVED = {J + 'yamahaarranger/audio/AudioEngineManager.kt': '4ac17fe2ff
 CLEANUP_VM_REMOVED = '5a0a49fb8b3be4a625e97695f20407557c72748e69920d6c7159b8ede76470f3'
 CLEANUP_SX_REMOVED = '6ed003f9097ea8f2648a88569b163ff7f4fe91f2d883134e952998bd0a3086c3'
 for f in ADDITIVE:
-    r = [x for x in removed(f) if not (f.endswith('AudioEngineManager.kt') and x in AEM_ALLOWED) and not (f.endswith('MidiInputManager.kt') and x in MIM_ALLOWED)]
+    r = [x for x in removed(f) if not (f.endswith('AudioEngineManager.kt') and x in AEM_ALLOWED) and not (f.endswith('MidiInputManager.kt') and x in MIM_ALLOWED) and \
+         not (f.endswith('ContentResolverProvider.kt') and x == 'arrayOf("%.sty", "%.prs", "%.sst"),')]   # .fps joins the MediaStore fallback query
     assert not r or (f in CLEANUP_REMOVED and _sha(r) == CLEANUP_REMOVED[f]), f + ': only additions (or the pinned cleanup removals) allowed, removed ' + (r[0][:100] if r else '')
 VM_ALLOWED = {'fun onStartStop() = arrangerBrain.startStop()',
+              # MEGA VOICE: this line gained the load-time preparation step (pinned below)
+              'val parsed = withContext(Dispatchers.Default) { styleRepository.loadStyle(fileName, bytes) }',
               # V1C: the on-screen keyboard sink calls the VirtualKeyRouter (lower area = USB ACMP/LEFT policy) instead of the RIGHT path directly
               'if (picked != null) applySplit(picked) else base.noteOn(pitch, velocity127)',
               'override fun noteOff(pitch: Int) { if (!splitByKey.onRelease(com.yourapp.yamahaarranger.audio.KeySource.TOUCH, pitch)) base.noteOff(pitch) }',
@@ -206,6 +211,16 @@ for bad in ('viewModel', 'audioEngine', 'midiInputManager', 'arrangerBrain', 'on
     assert bad not in _pick and bad not in _live, 'LIVE LIST: presentation only: ' + bad
 assert _sxm.count('viewModel.onStyleFilePicked(') == 4 and _sxm.count('viewModel.setKeyboardVoice(') == 3, 'LIVE LIST: no new Style load / voice call'
 assert 'onLong={externalPart=ch;panel="EXTERNAL"}' in _live and 'onClick={if(ch==3) vm.toggleLeftVoice() else vm.toggleRightVoice(ch)}' in _live, 'LIVE LIST: voice chips keep tap = on/off and hold = EXTERNAL'
+# MEGA VOICE: runs once at Style load on the parsed copy; never on drums, never on Styles without bank 8 / unnamed bank 104 voices, no engine access
+_mv = (ROOT / J / 'yamahaarranger/megavoice/MegaVoicePreparation.kt').read_text(); _vmv = (ROOT / J / 'ui/MainViewModel.kt').read_text()
+assert _vmv.count('MegaVoicePreparation.prepare(') == 1 and _vmv.index('MegaVoicePreparation.prepare(raw)') < _vmv.index('arrangerBrain.loadStyle(parsed)'), 'MEGA VOICE: one call, before the Style is loaded'
+assert 'if (policy.destinationChannel !in 10..15) return null' in _mv, 'MEGA VOICE: Rhythm 1/2 are never touched'
+assert 'private fun rewrites(msb: Int, name: String) = msb == MEGA_MSB || (msb == PANEL_MSB && !namesAnInstrument(name))' in _mv, 'MEGA VOICE: only bank 8 and unnamed bank 104 voices'
+assert 'if (msb != MEGA_MSB || lsb >= 32 || program !in 0..127)' in _mv, 'MEGA VOICE: notes and loudness change for Mega Voices only'
+for bad in ('import android', 'audioEngine', 'midiInputManager', 'arrangerBrain', 'tick ='):
+    assert bad not in _mv, 'MEGA VOICE: pure data step, timing untouched: ' + bad
+_crp = (ROOT / J / 'ui/ContentResolverProvider.kt').read_text()
+assert _crp.count('"sty", "prs", "sst" -> true') == 1 and _crp.count('"fps" -> true') == 1 and 'arrayOf("%.sty", "%.prs", "%.sst", "%.fps")' in _crp, 'STYLE FILES: .sty .prs .sst .fps'
 # APK UPDATE KEY: the repository is public; the key and its password only ever come from the build machine
 _gr = (ROOT / 'app/build.gradle.kts').read_text(); _wf = (ROOT / '.github/workflows/midi-song-quick-apk.yml').read_text()
 assert not [p for p in git('ls-files').split('\n') if p.lower().endswith(('.p12', '.jks', '.keystore', '.pfx')) or 'kunci-apk' in p.lower()], 'APK KEY: key file in Git'

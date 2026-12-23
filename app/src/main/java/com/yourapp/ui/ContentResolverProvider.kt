@@ -65,6 +65,7 @@ class ContentResolverProvider @Inject constructor(
         if (!file.isFile) return false
         return when (file.extension.lowercase(Locale.ROOT)) {
             "sty", "prs", "sst" -> true
+            "fps" -> true   // Free Play Styles (PSR-SX, Genos)
             else -> false
         }
     }
@@ -127,8 +128,9 @@ class ContentResolverProvider @Inject constructor(
                     projection,
                     "(${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
                         "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+                        "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
                         "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?)",
-                    arrayOf("%.sty", "%.prs", "%.sst"),
+                    arrayOf("%.sty", "%.prs", "%.sst", "%.fps"),
                     null
                 )?.use { cursor ->
                     val dataIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)

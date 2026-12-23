@@ -2249,7 +2249,12 @@ class MainViewModel @Inject constructor(
                     path.substringAfterLast('/').takeIf { it.isNotBlank() }
                 }
                 val fileName = uriFileName ?: contentResolver.fileName(uri) ?: "style.sty"
-                val parsed = withContext(Dispatchers.Default) { styleRepository.loadStyle(fileName, bytes) }
+                val parsed = withContext(Dispatchers.Default) { styleRepository.loadStyle(fileName, bytes)?.let { raw ->
+                    // Newer Yamaha Styles (PSR-SX, Genos): Mega Voice parts become ordinary notes once, before anything plays.
+                    val (ready, mega) = com.yourapp.yamahaarranger.megavoice.MegaVoicePreparation.prepare(raw)
+                    if (mega.changed) DebugLog.add("MEGA VOICE voices=${mega.voices} velocities=${mega.velocities} noiseNotesRemoved=${mega.noiseNotes}")
+                    ready
+                } }
                 if (parsed == null) { DebugLog.add("❌ Parse fail: $fileName"); return@launch }
                 audioEngine.readiness.operations.withLock {
                     if (!audioEngine.readiness.current(request)) return@withLock
