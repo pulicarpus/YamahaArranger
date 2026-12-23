@@ -62,3 +62,7 @@ Sources: [PSR-SX900/SX700 Reference Manual](https://data.yamaha.com/files/downlo
 ## Tests
 
 `tests/cpv/MegaVoicePreparationTest.kt` (7 tests).
+
+Playback on the production chain (mock synth, tempo 280, each Style in its own meter, prepared as in the app): all 575 Styles, every section reached through
+Main and Fill changes, 359,158 notes compared, 0 errors. With four runs in parallel 75 Styles showed differences; every one of them, run again alone, had none (one Style
+differed once by two notes at the very end of the observation window while a compiler was running, and not in two other runs alone).
