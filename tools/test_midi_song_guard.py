@@ -68,16 +68,17 @@ P1_BLOCK_SHA256 = '420be0459a22253116976a22dc6f040ad2e0b5bf09575aff043fdd8fb91d5
 # AI FINGERED (diagnostics/AI_FINGERED_RESEARCH.md; allowed by the user 2026-12-22): the ONLY change inside chord/ is ChordDetector.kt, AI mode only.
 AI_FILE = J + 'chord/ChordDetector.kt'
 # SFF2 CHORD RULES (diagnostics/SX920_STYLE_SUPPORT.md; allowed by the user 2026-12-23): only additions, pinned as a whole file. Without the two imports, the
-# single SFF2 branch and the marked block, the file must be the baseline, so SFF1 Styles keep the old code.
+# single SFF2 branch, the slash-bass line (Bass part, Bass On, AI Fingered only) and the marked block, the file must be the baseline, so SFF1 Styles keep the old code.
 SFF2_FILE = J + 'yamahaarranger/arranger/CasmNoteTransformer.kt'
-SFF2_FILE_SHA256 = 'd5d778130a7442f5cce8997de1c87334cb55085647d13047ca45f0bca02633ae'
+SFF2_FILE_SHA256 = '904044b1ee07162b5105aa98d03980b77b012516dd6bad611bac8d3c8399b34d'
 _s2 = (ROOT / SFF2_FILE).read_text(); _s20 = git('show', BASE + ':' + SFF2_FILE)
 if _s2 != _s20:
     import hashlib
     assert hashlib.sha256(_s2.encode()).hexdigest() == SFF2_FILE_SHA256, 'SFF2 CHORD RULES: CasmNoteTransformer.kt is not the reviewed file'
     _s2 = _s2[:_s2.index('    // SFF2 RULES BEGIN')] + _s2[_s2.index('    // SFF2 RULES END\n\n') + len('    // SFF2 RULES END\n\n'):]
     for _l in ['import com.yourapp.yamahaarranger.chord.ChordMode\n', 'import com.yourapp.yamahaarranger.chord.ChordModeController\n',
-               '        if (ntt and SFF2 != 0) return sff2(note, chord, policy, sourceRoot, targetRoot, ntr, ntt and 0x3f)\n']:
+               '        if (ntt and SFF2 != 0) return sff2(note, chord, policy, sourceRoot, targetRoot, ntr, ntt and 0x3f)\n',
+               '        if (ntt != 3 && policy.destinationChannel == 10 && slashBass(chord, policy, targetRoot)) return transform(note, chord, policy.copy(ntt = 3))\n']:
         assert _s2.count(_l) == 1, 'SFF2 CHORD RULES: ' + _l.strip()
         _s2 = _s2.replace(_l, '')
     assert _s2 == _s20, 'SFF2 CHORD RULES: the SFF1 code changed'

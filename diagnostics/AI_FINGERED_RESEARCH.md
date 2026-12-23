@@ -37,7 +37,7 @@ The two-note table was published for the Fingered modes of the PSR-9000 series; 
 ## Known differences from Yamaha
 - No chord types 1+8, (b5), mM7 and most tensions in the app; the nearest existing type is used.
 - C-F-Bb and E-A-D stay sus4 inversions, as in the app's Fingered mode. Yamaha's documents read this shape as C7sus4 in one mode and as C6(9) without root in another.
-- C/B and other chords over another bass: the Style bass plays the lowest key only in Styles whose bass part has the CASM "bass on" flag; other Styles play the chord root.
+- C/B and other chords over another bass: the Style bass plays the lowest key only in Styles whose bass part has the CASM "bass on" flag; other Styles play the chord root. Until 2026-12-23 the app read that flag for NTT 3 only, so in practice almost no bass followed (SX920_STYLE_SUPPORT.md).
 - Chord Cancel (three adjacent keys) is not implemented: the previous chord stays.
 
 ## Tests

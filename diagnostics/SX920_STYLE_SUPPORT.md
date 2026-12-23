@@ -49,7 +49,7 @@ are not touched, and there is no work while playing. The Style browser accepts `
 ## Chord rules of SFF2 (`CasmNoteTransformer.kt`, FROZEN; changed with the user's permission of 2026-12-23)
 
 `megavoice/Sff2ChordRules.kt` marks the chord parts (destinations 10 to 15) of files with `Ctb2` tables at load (`ntt or 0x40`; diagnostic lines therefore show NTT 65 for 1). Only marked
-parts use the new rules. SFF1 Styles are returned as the same object, and the old code gave the same note in 328,648,320 compared cases. Of the user's PSR-910 set 842 files are SFF2, 513 SFF1.
+parts use the new rules. SFF1 Styles are returned as the same object, and the old code gave the same note in every compared case except that slash bass. Of the user's PSR-910 set 842 files are SFF2, 513 SFF1.
 
 Measured on all 575 Styles with 7 chords (Cm, Am, Dm7, G7, F, C, Bdim); a clash is a major third on a minor chord or similar:
 
@@ -64,13 +64,16 @@ Measured on all 575 Styles with 7 chords (Cm, Am, Dm7, G7, F, C, Bdim); a clash 
 - NTT numbers differ from SFF1 (3 is melodic minor in SFF2, bass in SFF1). The use in the files confirms it: 3, 5, 7, 9 are in Intros and Endings, 4, 6, 8, 10 in Mains and Fills, as Yamaha's manual describes.
 - Slash bass works in AI Fingered only, because the app's other modes also report the lowest key of an ordinary inversion as the bass. It moves the Bass part and the bass string of guitars.
   Other parts with Bass On stay on the chord: 36 % of their attacks are chords, which would become one repeated note.
+- SFF1 Styles carry the same Bass On flag, but the old code read it for NTT 3 only, so E-C in AI Fingered left the bass on C. Since 2026-12-23 (user's permission) the Bass part of
+  SFF1 Styles follows too, in AI Fingered only. Keys E2 then C4, Styles whose Main bass plays E (at least 95 % of the notes), before / after: SX920 0 / 572 of 574,
+  PSR-910 SFF2 0 / 822 of 842, PSR-910 SFF1 0 / 500 of 513. The others have a bass part without the flag.
 - Yamaha describes these rules in words and does not publish the tables. The exact guitar fingerings and the seventh of plain triads (left unchanged) are this app's reading.
 
 Sources: [PSR-SX900/SX700 Reference Manual](https://data.yamaha.com/files/download/other_assets/7/1279207/psrsx900_en_rm_b0.pdf) (NTR/NTT pages 26 to 28), Yamaha Data Lists PSR-S970/S770 and Tyros4 (Mega Voice Map).
 
 ## Tests
 
-`tests/cpv/MegaVoicePreparationTest.kt` (7 tests), `tests/cpv/Sff2ChordRulesTest.kt` (5 tests).
+`tests/cpv/MegaVoicePreparationTest.kt` (7 tests), `tests/cpv/Sff2ChordRulesTest.kt` (6 tests).
 
 Playback on the production chain (mock synth, tempo 280, each Style in its own meter, prepared as in the app): all 575 Styles, every section reached through
 Main and Fill changes, 359,158 notes compared, 0 errors. With four runs in parallel 75 Styles showed differences; every one of them, run again alone, had none (one Style

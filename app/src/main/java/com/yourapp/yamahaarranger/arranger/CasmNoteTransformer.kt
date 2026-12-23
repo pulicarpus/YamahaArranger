@@ -19,6 +19,7 @@ object CasmNoteTransformer {
         val ntr = policy.ntr and 0x7f
         val ntt = policy.ntt and 0x7f
         if (ntt and SFF2 != 0) return sff2(note, chord, policy, sourceRoot, targetRoot, ntr, ntt and 0x3f)
+        if (ntt != 3 && policy.destinationChannel == 10 && slashBass(chord, policy, targetRoot)) return transform(note, chord, policy.copy(ntt = 3))
 
         // Root Trans is a direct source-root -> play-root transposition.
         // Do not force the interval into +/-6 semitones: Yamaha applies the
@@ -51,14 +52,13 @@ object CasmNoteTransformer {
         return applyNoteLimit(highKeyAdjusted, policy.noteLimitLow, policy.noteLimitHigh)
     }
 
-    // SFF2 RULES BEGIN (diagnostics/SX920_STYLE_SUPPORT.md). Used only for policies that carry the SFF2 mark set at load; SFF1 Styles never get here.
+    // SFF2 RULES BEGIN (diagnostics/SX920_STYLE_SUPPORT.md). Used only for policies that carry the SFF2 mark set at load; SFF1 Styles use slashBass only.
     /** Internal mark in CasmPolicyModel.ntt: this policy came from an SFF2 (Ctb2) table, where the NTT numbers differ from SFF1. */
     const val SFF2 = 0x40
     private val MINOR_SOURCE = 8..18   // Yamaha source chord types: minor, min6, min7 ... dim7
 
     private fun sff2(note: Int, chord: DetectedChord, policy: CasmPolicyModel, sourceRoot: Int, targetRoot: Int, ntr: Int, table: Int): Int? {
-        // Bass On follows a slash chord in AI Fingered only: the other modes also report the lowest key of an ordinary inversion.
-        val onBass = policy.bassOn && chord.bassNote.coerceIn(0, 11) != targetRoot && ChordModeController.mode.value == ChordMode.AiFingered
+        val onBass = slashBass(chord, policy, targetRoot)
         val base = if (ntr == 1) note else note + targetRoot - sourceRoot
         val converted = when {
             ntr == 2 -> guitar(note, chord, sourceRoot, onBass)
@@ -73,6 +73,10 @@ object CasmNoteTransformer {
         }
         return applyNoteLimit(applyHighKey(converted, targetRoot, policy.highKey, ntr), policy.noteLimitLow, policy.noteLimitHigh)
     }
+
+    /** Bass On follows a slash chord in AI Fingered only (SFF1 and SFF2): the other modes also report the lowest key of an ordinary inversion. */
+    private fun slashBass(chord: DetectedChord, policy: CasmPolicyModel, targetRoot: Int) =
+        policy.bassOn && chord.bassNote.coerceIn(0, 11) != targetRoot && ChordModeController.mode.value == ChordMode.AiFingered
 
     /** Melody: third, fifth and seventh of the source chord become those of the played chord; every other degree keeps its interval. */
     private fun melodyShift(degree: Int, chord: DetectedChord, sourceType: Int): Int {

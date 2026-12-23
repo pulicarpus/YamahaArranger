@@ -76,6 +76,18 @@ class Sff2ChordRulesTest {
         assertEquals("guitar: only the bass string", listOf(40, 52, 55, 60, 64), play(listOf(48, 53, 55, 57, 59), cOverE, policy(2, 1 or mark, bassOn = true)))
     }
 
+    @Test fun lowEThenHighCMovesTheBassOfAnSff1StyleToo() {
+        val melody = policy(0, 1, bassOn = true, dst = 10); val line = listOf(36, 43, 48)
+        ChordModeController.setMode(ChordMode.AiFingered)
+        val d = com.yourapp.yamahaarranger.chord.ChordDetector(ChordMode.AiFingered); d.noteOn(40); val cOverE = d.noteOn(60)!!
+        assertEquals("C with E in the bass", listOf(0, 4), listOf(cOverE.rootNote, cOverE.bassNote))
+        for (ntt in listOf(0, 1, 2, 4, 5)) assertEquals("table $ntt", setOf(4), play(line, cOverE, melody.copy(ntt = ntt)).map { it!! % 12 }.toSet())
+        assertEquals("part that is not the Bass", line, play(line, cOverE, melody.copy(destinationChannel = 11)))
+        assertEquals("Bass On off", line, play(line, cOverE, melody.copy(bassOn = false)))
+        assertEquals("root position", line, play(line, chord(0, ChordQuality.MAJOR), melody))
+        for (mode in ChordMode.values().filter { it != ChordMode.AiFingered }) { ChordModeController.setMode(mode); assertEquals("$mode", line, play(line, cOverE, melody)) }
+    }
+
     @Test fun onlySff2ChordPartsAreMarked() {
         fun style() = ParsedStyle("x", 480, mapOf("MainA" to StyleSectionModel("MainA", 1920, listOf(9, 10, 15).map { d ->
             val p = policy(0, 1, dst = d); StylePartModel("part", emptyList(), p, listOf(p)) })))

@@ -27,4 +27,23 @@ class AiFingeredRtTest {
             assertEquals("no hanging melodic notes", 0, r.oracle.stuckOnChannels(10..15))
         } finally { r.close() }
     }
+
+    /** E below, C above: the Style bass must play E in AI Fingered and stay on the chord in Fingered. Real Style (Rosita, SFF1, Bass On set). */
+    @Test fun lowestKeyMovesTheStyleBass() {
+        val style = StyleTsv.load(); org.junit.Assume.assumeTrue("Style TSV not set", style != null)
+        for ((mode, keys, expected) in listOf(Triple(ChordMode.AiFingered, listOf(40, 48), setOf(4)), Triple(ChordMode.Fingered, listOf(40, 43, 48), setOf(0, 7)))) {
+            val r = RtRig(true, 200, style)
+            try {
+                ChordModeController.setMode(mode)
+                r.brain.setTempo(200); r.brain.setAcmpEnabled(true); r.brain.setLeftVoiceEnabled(false); r.brain.selectSection(ArrangerSection.MainB)
+                listOf(36, 40, 43).forEach { r.noteOn(it) }; r.settle(60); r.brain.startStop(); r.settle(300); listOf(36, 40, 43).forEach { r.noteOff(it) }
+                keys.forEach { r.noteOn(it); r.settle(15) }; r.settle(120)
+                assertEquals("C/E", r.brain.state.value.currentChordLabel); val from = r.usbAll.size; r.settle(1300)
+                val bass = r.usbAll.toList().drop(from).filter { it.status == 0x9A && it.d2 > 0 }.map { it.d1 % 12 }.toSet()
+                println("RTDIAG AIFINGERED BASS mode=$mode keys=$keys bass=$bass")
+                assertTrue("$mode: the bass plays", bass.isNotEmpty()); assertTrue("$mode: bass=$bass", expected.containsAll(bass))
+                r.brain.startStop(); r.settle(200); assertEquals("no hanging melodic notes", 0, r.oracle.stuckOnChannels(10..15))
+            } finally { r.close() }
+        }
+    }
 }
