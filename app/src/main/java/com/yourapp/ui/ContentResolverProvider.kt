@@ -66,6 +66,7 @@ class ContentResolverProvider @Inject constructor(
         return when (file.extension.lowercase(Locale.ROOT)) {
             "sty", "prs", "sst" -> true
             "fps" -> true   // Free Play Styles (PSR-SX, Genos)
+            "bcs", "pcs" -> true   // further Yamaha extensions of the same file format
             else -> false
         }
     }
@@ -129,8 +130,10 @@ class ContentResolverProvider @Inject constructor(
                     "(${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
                         "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
                         "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+                        "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+                        "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
                         "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?)",
-                    arrayOf("%.sty", "%.prs", "%.sst", "%.fps"),
+                    arrayOf("%.sty", "%.prs", "%.sst", "%.fps", "%.bcs", "%.pcs"),
                     null
                 )?.use { cursor ->
                     val dataIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)

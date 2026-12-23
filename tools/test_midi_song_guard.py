@@ -111,7 +111,7 @@ CLEANUP_VM_REMOVED = '5a0a49fb8b3be4a625e97695f20407557c72748e69920d6c7159b8ede7
 CLEANUP_SX_REMOVED = '6ed003f9097ea8f2648a88569b163ff7f4fe91f2d883134e952998bd0a3086c3'
 for f in ADDITIVE:
     r = [x for x in removed(f) if not (f.endswith('AudioEngineManager.kt') and x in AEM_ALLOWED) and not (f.endswith('MidiInputManager.kt') and x in MIM_ALLOWED) and \
-         not (f.endswith('ContentResolverProvider.kt') and x == 'arrayOf("%.sty", "%.prs", "%.sst"),')]   # .fps joins the MediaStore fallback query
+         not (f.endswith('ContentResolverProvider.kt') and x == 'arrayOf("%.sty", "%.prs", "%.sst"),')]   # .fps .bcs .pcs join the MediaStore fallback query
     assert not r or (f in CLEANUP_REMOVED and _sha(r) == CLEANUP_REMOVED[f]), f + ': only additions (or the pinned cleanup removals) allowed, removed ' + (r[0][:100] if r else '')
 VM_ALLOWED = {'fun onStartStop() = arrangerBrain.startStop()',
               # MEGA VOICE: this line gained the load-time preparation step (pinned below)
@@ -235,7 +235,8 @@ assert 'if (msb != MEGA_MSB || lsb >= 32 || program !in 0..127)' in _mv, 'MEGA V
 for bad in ('import android', 'audioEngine', 'midiInputManager', 'arrangerBrain', 'tick ='):
     assert bad not in _mv, 'MEGA VOICE: pure data step, timing untouched: ' + bad
 _crp = (ROOT / J / 'ui/ContentResolverProvider.kt').read_text()
-assert _crp.count('"sty", "prs", "sst" -> true') == 1 and _crp.count('"fps" -> true') == 1 and 'arrayOf("%.sty", "%.prs", "%.sst", "%.fps")' in _crp, 'STYLE FILES: .sty .prs .sst .fps'
+assert _crp.count('"sty", "prs", "sst" -> true') == 1 and _crp.count('"fps" -> true') == 1 and _crp.count('"bcs", "pcs" -> true') == 1 and 'arrayOf("%.sty", "%.prs", "%.sst", "%.fps", "%.bcs", "%.pcs")' in _crp and \
+    _crp.count('DISPLAY_NAME} LIKE ?') == 6, 'STYLE FILES: .sty .prs .sst .fps .bcs .pcs'
 _s2r = (ROOT / J / 'yamahaarranger/megavoice/Sff2ChordRules.kt').read_text()
 assert _vmv.count('Sff2ChordRules.prepare(ready, bytes)') == 1 and _vmv.index('Sff2ChordRules.prepare(ready, bytes)') < _vmv.index('arrangerBrain.loadStyle(parsed)'), 'SFF2 CHORD RULES: marked once, at load'
 assert 'if (!contains(file, "Ctb2") || contains(file, "Ctab")) return style' in _s2r and 'if (p.destinationChannel in 10..15) p.copy(ntt = p.ntt or CasmNoteTransformer.SFF2) else p' in _s2r, 'SFF2 CHORD RULES: SFF2 files, chord parts only'

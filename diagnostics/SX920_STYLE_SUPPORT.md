@@ -71,6 +71,11 @@ Measured on all 575 Styles with 7 chords (Cm, Am, Dm7, G7, F, C, Bdim); a clash 
 
 Sources: [PSR-SX900/SX700 Reference Manual](https://data.yamaha.com/files/download/other_assets/7/1279207/psrsx900_en_rm_b0.pdf) (NTR/NTT pages 26 to 28), Yamaha Data Lists PSR-S970/S770 and Tyros4 (Mega Voice Map).
 
+## `.bcs` and `.pcs`
+
+The user's PSR-910 set also has 465 `.bcs` and 44 `.pcs` files, which the Style browser did not list. They are ordinary Style files: the production parser reads all 509, each with 15 sections,
+four Mains and notes. A sample of 36 played through the production chain without a lost note (four of them needed a second run alone). The browser lists both since 2026-12-23.
+
 ## Tests
 
 `tests/cpv/MegaVoicePreparationTest.kt` (7 tests), `tests/cpv/Sff2ChordRulesTest.kt` (6 tests).
