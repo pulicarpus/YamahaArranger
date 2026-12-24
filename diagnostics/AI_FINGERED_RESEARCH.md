@@ -34,6 +34,19 @@ The two-note table was published for the Fingered modes of the PSR-9000 series; 
 | hold C-Eb, add Bb | Eb5/Bb | Cm7/Bb |
 | G-B-F | G | G7 |
 
+## Connected playing (2026-12-23)
+The user reported that the mode still did not feel like Yamaha. All earlier tests lifted the hand between chords. With connected fingers the new keys go down before the old ones come up,
+the detector read both hands' positions as one chord and never looked again: on the production chain C Am F/A G/B C C/E became C Am7 FM7/A F6(9)/A CM7/B C.
+
+Now, in AI Fingered only, lifting a key of the old chord within 300 ms of the new strike reads the remaining keys again, with the chord before the strike as "previous chord". Lifting the hand,
+or one finger later, changes nothing. Four progressions, six articulations, two finger spreads (8,640 simulated chord changes): chords that end wrong 2,410 before, 2 now.
+A connected chord held for only 120 ms can still end wrong (60 of 420). While both chords are down, the mixture is audible for a moment.
+Multi Finger, Fingered and Single Finger gave identical results in 900,000 random key events; they still keep the mixture.
+
+No Yamaha document found here says what the instrument does on key release; the rule is this app's, and the time limits are its own choice.
+
+The chosen fingering is now saved (`chord_mode.txt`); before, every start of the app went back to Multi Finger.
+
 ## Known differences from Yamaha
 - No chord types 1+8, (b5), mM7 and most tensions in the app; the nearest existing type is used.
 - C-F-Bb and E-A-D stay sus4 inversions, as in the app's Fingered mode. Yamaha's documents read this shape as C7sus4 in one mode and as C6(9) without root in another.

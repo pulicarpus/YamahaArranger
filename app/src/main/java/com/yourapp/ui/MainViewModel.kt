@@ -1536,6 +1536,17 @@ class MainViewModel @Inject constructor(
     fun masterLevel(): Float = audioEngine.masterLevel()
     /** Which keys of the physical keyboard are down (original MIDI IN notes), for the on-screen keyboard. */
     val liveKeys: com.yourapp.midi.LiveKeyState get() = midiInputManager.liveKeys
+    // CHORD FINGERING (persisted in chord_mode.txt; no file = the app default, Multi Finger)
+    private val chordModeStore by lazy { com.yourapp.yamahaarranger.audio.ChordModeStore(java.io.File(contentResolver.browserMemoryPath().toFile().parentFile, "chord_mode.txt")) }
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val chosen = com.yourapp.yamahaarranger.chord.ChordModeController
+            var saved = chordModeStore.read()?.also { chosen.setMode(it) } ?: chosen.mode.value
+            chosen.mode.collect { mode ->
+                if (mode != saved) { saved = mode; try { chordModeStore.write(mode) } catch (e: Exception) { DebugLog.add("Chord mode not saved: ${e.javaClass.simpleName}") } }
+            }
+        }
+    }
     // ---- Split point + MIDI IN channels (persisted in keyboard_input.txt; defaults = baseline: split 54 / F#3, channel 1 only) ----
     private val splitByKey = com.yourapp.yamahaarranger.audio.SplitByKey()
     private val keyboardInputStore by lazy { com.yourapp.yamahaarranger.audio.KeyboardInputSettingsStore(java.io.File(contentResolver.browserMemoryPath().toFile().parentFile, "keyboard_input.txt")) }

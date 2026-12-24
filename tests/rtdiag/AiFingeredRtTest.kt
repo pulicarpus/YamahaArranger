@@ -46,4 +46,25 @@ class AiFingeredRtTest {
             } finally { r.close() }
         }
     }
+
+    /** Connected playing through the production chain: the label and the Style bass end on the chord that is held, not on the mixture. */
+    @Test fun connectedChordsDoNotStickToTheMixture() {
+        val style = StyleTsv.load(); org.junit.Assume.assumeTrue("Style TSV not set", style != null)
+        val r = RtRig(true, 200, style)
+        try {
+            ChordModeController.setMode(ChordMode.AiFingered)
+            r.brain.setTempo(200); r.brain.setAcmpEnabled(true); r.brain.setLeftVoiceEnabled(false); r.brain.selectSection(ArrangerSection.MainB)
+            val labels = ArrayList<String>(); var held = setOf<Int>()
+            for (keys in listOf(setOf(36, 40, 43), setOf(33, 36, 40), setOf(33, 36, 41), setOf(35, 38, 43), setOf(36, 40), setOf(40, 48))) {
+                (keys - held).forEach { r.noteOn(it) }; r.settle(60); (held - keys).forEach { r.noteOff(it) }; held = keys; r.settle(400)
+                if (labels.isEmpty()) r.brain.startStop()
+                labels += r.brain.state.value.currentChordLabel
+            }
+            val from = r.usbAll.size; r.settle(1300)
+            val bass = r.usbAll.toList().drop(from).filter { it.status == 0x9A && it.d2 > 0 }.map { it.d1 % 12 }.toSet()
+            println("RTDIAG AIFINGERED CONNECTED labels=$labels lastBass=$bass")
+            assertEquals(listOf("C", "Am", "F/A", "G/B", "C", "C/E"), labels); assertEquals(setOf(4), bass)
+            r.brain.startStop(); r.settle(200); assertEquals("no hanging melodic notes", 0, r.oracle.stuckOnChannels(10..15))
+        } finally { r.close() }
+    }
 }

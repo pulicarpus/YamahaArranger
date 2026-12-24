@@ -48,6 +48,9 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
     private var activeMode = initialMode
     /** AI Fingered: last chord of two or more notes. The first finger of a new chord must not wipe it. */
     private var aiPrevious: DetectedChord? = null
+    private val aiHands = AiHands()
+    /** Milliseconds; replaced in tests only. */
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
 
     init {
         ChordModeController.setMode(initialMode)
@@ -64,6 +67,7 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
     fun noteOn(midiNote: Int): DetectedChord? {
         syncMode()
         heldNotes.add(midiNote)
+        aiHands.pressed(midiNote, clock(), aiPrevious)
         if (heldNotes.size > historyLimit) heldNotes.remove(heldNotes.first())
 
         val detected = detectOn()
@@ -75,6 +79,8 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
     fun noteOff(midiNote: Int): DetectedChord? {
         syncMode()
         heldNotes.remove(midiNote)
+        val leftOver = aiHands.released(midiNote, clock())
+        if (leftOver && activeMode == ChordMode.AiFingered) aiAfterRelease()
         // Deliberately return the last recognized chord. Releasing one finger
         // must not cause the remaining transition notes to become a new chord.
         return lastChord
@@ -84,6 +90,7 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
         heldNotes.clear()
         lastChord = null
         aiPrevious = null
+        aiHands.clear()
     }
 
     /** Snapshot of notes currently inside the ACMP/chord area. */
@@ -157,6 +164,58 @@ class ChordDetector(private val initialMode: ChordMode = ChordMode.MultiFinger) 
             return DetectedChord(acmp.rootNote, acmp.bassNote, acmp.quality, acmp.displayName)
         }
         return aiOmittedTone(bass, pcs) ?: detectFingeredOrNull()
+    }
+
+    /**
+     * AI Fingered, connected playing: the new chord is struck while keys of the old one are still down, so at first both are read as one chord (C to Am = Am7).
+     * When such an old key is lifted, the keys that stay down are read again, as if they had been struck after the previous chord.
+     * Lifting the hand from a chord changes nothing. See diagnostics/AI_FINGERED_RESEARCH.md, "Connected playing".
+     */
+    private fun aiAfterRelease() {
+        val pcs = heldNotes.map { it % 12 }.toSet()
+        if (pcs.size < 2) return
+        val mixed = aiPrevious
+        aiPrevious = aiHands.chordBeforeStrike
+        val chord = detectAiFingered()
+        val current = lastChord
+        // Root and fifth of the chord that already sounds, e.g. A-E left of A-C-E: the third was only lifted first
+        val keep = chord == null || (chord.quality == ChordQuality.POWER5 && current != null && chord.rootNote == current.rootNote && chord.bassNote == current.bassNote)
+        if (keep) aiPrevious = mixed else { lastChord = chord; aiPrevious = chord }
+    }
+
+    /** AI Fingered: which held keys belong to the chord before the one just struck. */
+    private class AiHands {
+        private val pressedAt = HashMap<Int, Long>()
+        private var lastPress = Long.MIN_VALUE / 2
+        private var strikeStart = Long.MIN_VALUE / 2
+        private var lastMove = NEVER   // newest old key lifted since that strike
+        /** The chord that was active when the newest strike began. */
+        var chordBeforeStrike: DetectedChord? = null
+            private set
+
+        fun pressed(note: Int, now: Long, chord: DetectedChord?) {
+            if (now - lastPress > STRIKE_MS) { strikeStart = now; lastMove = NEVER; chordBeforeStrike = chord }
+            lastPress = now
+            pressedAt[note] = now
+        }
+
+        /** true = an older key lifted shortly after a new strike, i.e. the hand is still moving to the new chord. */
+        fun released(note: Int, now: Long): Boolean {
+            val at = pressedAt.remove(note) ?: return false
+            if (at >= strikeStart || now - lastPress > CHANGE_MS) return false
+            if (lastMove != NEVER && now - lastMove > MOVE_GAP_MS) return false   // the old keys are gone; this is the hand leaving the new chord
+            lastMove = now
+            return true
+        }
+
+        fun clear() { pressedAt.clear(); chordBeforeStrike = null; lastPress = Long.MIN_VALUE / 2; strikeStart = Long.MIN_VALUE / 2; lastMove = NEVER }
+
+        private companion object {
+            const val STRIKE_MS = 70L    // the fingers of one chord land within this gap of each other
+            const val NEVER = Long.MIN_VALUE
+            const val MOVE_GAP_MS = 90L  // the old keys are lifted within this gap of each other
+            const val CHANGE_MS = 300L   // later than this, lifting a finger is not part of the chord change
+        }
     }
 
     private fun aiTwoNotes(bass: Int, other: Int): DetectedChord {

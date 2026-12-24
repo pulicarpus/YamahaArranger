@@ -93,4 +93,38 @@ class AiFingeredTest {
         assertNull(ChordDetector(ChordMode.MultiFinger).noteOn(48)); val m = ChordDetector(ChordMode.MultiFinger); m.noteOn(43); m.noteOn(48); assertEquals("C MAJOR/G", show(m.noteOn(52)))
         val s = ChordDetector(ChordMode.SingleFinger); assertEquals("C MAJOR", show(s.noteOn(48)))
     }
+
+    /** Connected playing: new keys down, 50 ms later the old ones up, common keys stay. */
+    private class Hand(val d: ChordDetector) {
+        var now = 0L; var held = emptyList<Int>(); var active: DetectedChord? = null
+        init { d.clock = { now } }
+        fun on(n: Int) { d.noteOn(n)?.let { active = it } }
+        fun off(n: Int) { d.noteOff(n)?.let { active = it } }
+        fun connected(vararg keys: Int) { now += 1000; keys.filter { it !in held }.forEach { on(it); now += 8 }; now += 50; held.filter { it !in keys.toList() }.forEach { off(it); now += 10 }; held = keys.toList() }
+        fun lift(after: Long) { now += after; held.sorted().forEach { off(it); now += 10 }; held = emptyList() }
+    }
+
+    @Test fun connectedPlayingEndsOnTheChordThatIsHeld() {
+        val h = Hand(ai()); fun play(vararg k: Int): String? { h.connected(*k); return show(h.active) }
+        assertEquals("C MAJOR", play(36, 40, 43)); assertEquals("A MINOR", play(33, 36, 40)); assertEquals("F MAJOR/A", play(33, 36, 41)); assertEquals("G MAJOR/B", play(35, 38, 43))
+        assertEquals("C MAJOR", play(36, 40)); assertEquals("E below, C above", "C MAJOR/E", play(40, 48)); assertEquals("F MAJOR", play(41, 45)); assertEquals("C MAJOR/E", play(28, 36))
+        assertEquals("D MIN7", play(38, 41, 45, 48)); assertEquals("G DOM7/B", play(35, 38, 41, 43)); assertEquals("C MAJOR", play(36, 40, 43))
+    }
+
+    @Test fun liftingTheHandKeepsTheChord() {
+        for (after in listOf(150L, 250L, 400L, 3000L)) { val h = Hand(ai()); h.connected(36, 40, 43); h.connected(33, 36, 40); h.lift(after); assertEquals("lifted after $after ms", "A MINOR", show(h.active)) }
+        val h = Hand(ai()); h.connected(36, 40, 43, 46); assertEquals("C DOM7", show(h.active)); h.now += 1000; h.off(46); assertEquals("a finger lifted later changes nothing", "C DOM7", show(h.active))
+        val s = Hand(ai()); s.connected(36, 40, 43); s.lift(60); s.now += 200; s.connected(41, 45, 48); s.lift(60); assertEquals("staccato", "F MAJOR", show(s.active))
+    }
+
+    @Test fun theOtherModesStillIgnoreReleases() {
+        for (mode in listOf(ChordMode.MultiFinger, ChordMode.Fingered)) { val h = Hand(ChordDetector(mode)); h.connected(36, 40, 43); h.connected(33, 36, 40); assertEquals("$mode", "A MIN7", show(h.active)) }
+    }
+
+    @Test fun theChosenModeIsRemembered() {
+        val dir = java.nio.file.Files.createTempDirectory("chordmode").toFile(); val file = java.io.File(dir, "chord_mode.txt")
+        val store = com.yourapp.yamahaarranger.audio.ChordModeStore(file); assertNull(store.read())
+        for (m in ChordMode.values()) { store.write(m); assertEquals(m, com.yourapp.yamahaarranger.audio.ChordModeStore(file).read()) }
+        file.writeText("nonsense"); assertNull(store.read()); assertEquals(listOf("chord_mode.txt"), dir.list()!!.toList()); dir.deleteRecursively()
+    }
 }

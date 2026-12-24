@@ -40,7 +40,7 @@ ALLOWED = set(ADDITIVE) | {J + 'ui/MainViewModel.kt', J + 'ui/SxMainScreen.kt', 
            'tests/transition_tail_real_bass_test.cpp', 'tests/lockprobe/android/log.h', 'tests/rtdiag/StyleLibraryTransitionTest.kt', 'tests/rtdiag/SectionStateResetTest.kt', 'tests/rtdiag/E343DanceKitRtTest.kt', 'tests/rtdiag/MidiOutOnlyRtTest.kt',
            # LIVE STYLE / VOICE LIST (diagnostics/LIVE_STYLE_VOICE_PICKER.md): the HOME browsers shown on the LIVE page; removed lines pinned below
            J + 'ui/LivePicker.kt', J + 'ui/LiveControlScreen.kt', J + 'ui/BrowserLcd.kt',
-           J + 'chord/ChordDetector.kt', 'tests/rtdiag/AiFingeredRtTest.kt',
+           J + 'chord/ChordDetector.kt', 'tests/rtdiag/AiFingeredRtTest.kt', J + 'yamahaarranger/audio/ChordModeStore.kt',
            # MEGA VOICE (diagnostics/SX920_STYLE_SUPPORT.md): one pure load-time step before the Style reaches the arranger; pinned below
            J + 'yamahaarranger/megavoice/MegaVoicePreparation.kt', J + 'yamahaarranger/megavoice/Sff2ChordRules.kt', J + 'yamahaarranger/arranger/CasmNoteTransformer.kt',
            'tests/native_resolver_test.cpp'}  # cleanup: per-note diagnostic log / zone-audit assertions replaced by 'no log under the lock'
@@ -207,16 +207,21 @@ assert mim.count('e343Out.drumNote(') == 2 and 'e343Out.drumNote(channel, note, 
 aem = (ROOT / J / 'yamahaarranger/audio/AudioEngineManager.kt').read_text()
 assert aem.count('skipSilentStyleNote(') == 3 and 'if (channel >= 4 && skipSilentStyleNote(channel, midiNote, velocity01)) return' in aem and 'if (skipSilentStyleNote(channel, note, velocity)) return' in aem, 'MIDI OUT ONLY: exactly two gated NOTE ON paths'
 assert 'if (!internalMuted || !soundFontLoaded) return false\n        noteTap?.noteOn(channel, note, velocity01)\n        return true' in aem, 'MIDI OUT ONLY: only while silenced, recorder kept'
-# AI FINGERED: without the AI functions and the four lines that remember the previous chord, the file must be the original one
+# AI FINGERED: without the AI functions, the four lines that remember the previous chord and the release lines (allowed 2026-12-23), the file must be the original one
 _ai = (ROOT / AI_FILE).read_text(); _ai0 = git('show', BASE + ':' + AI_FILE)
 def _without_ai(s):
     a = s.index('    /** AI Fingered follows full ACMP') if '    /** AI Fingered follows full ACMP' in s else s.index('    /**\n     * AI Fingered: like Fingered'); return s[:a] + s[s.index('    /** Legacy exact matcher'):]
 _rest = _without_ai(_ai)
 for _l in ['    /** AI Fingered: last chord of two or more notes. The first finger of a new chord must not wipe it. */\n', '    private var aiPrevious: DetectedChord? = null\n',
-           '        if (detected != null && heldNotes.map { it % 12 }.distinct().size > 1) aiPrevious = detected\n', '        aiPrevious = null\n']:
+           '        if (detected != null && heldNotes.map { it % 12 }.distinct().size > 1) aiPrevious = detected\n', '        aiPrevious = null\n',
+           '    private val aiHands = AiHands()\n    /** Milliseconds; replaced in tests only. */\n    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }\n',
+           '        aiHands.pressed(midiNote, clock(), aiPrevious)\n', '        aiHands.clear()\n',
+           '        val leftOver = aiHands.released(midiNote, clock())\n        if (leftOver && activeMode == ChordMode.AiFingered) aiAfterRelease()\n']:
     assert _rest.count(_l) == 1, 'AI FINGERED: ' + _l.strip()
     _rest = _rest.replace(_l, '')
 assert _rest == _without_ai(_ai0), 'AI FINGERED: another chord mode or shared code changed'
+_vmc = (ROOT / J / 'ui/MainViewModel.kt').read_text()
+assert _vmc.count('chordModeStore.') == 2 and '?: chosen.mode.value' in _vmc, 'CHORD MODE: read once at start, written on change'
 # LIVE STYLE / VOICE LIST: the same browsers, no new load / voice path; LIVE screen and browser lose only the lines that gained a parameter
 _live = (ROOT / J / 'ui/LiveControlScreen.kt').read_text(); _pick = (ROOT / J / 'ui/LivePicker.kt').read_text(); _sxm = (ROOT / J / 'ui/SxMainScreen.kt').read_text()
 assert [x[:26] for x in removed(J + 'ui/LiveControlScreen.kt')] == ['fun LiveControlScreen(stat', 'Text(state.styleName,color'], 'LIVE LIST: LiveControlScreen.kt lost another line'

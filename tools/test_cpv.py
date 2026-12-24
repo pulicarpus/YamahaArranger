@@ -30,7 +30,7 @@ CPV_SOURCES = [
     MAIN / 'yamahaarranger/audio/ManagedSf2Policy.kt',
     MAIN / 'yamahaarranger/audio/RightVoiceDiag.kt',
     MAIN / 'yamahaarranger/audio/RightUsbTouch.kt',
-    MAIN / 'yamahaarranger/audio/InternalGain.kt',
+    MAIN / 'yamahaarranger/audio/InternalGain.kt', MAIN / 'yamahaarranger/audio/ChordModeStore.kt',
     MAIN / 'yamahaarranger/audio/Sf2PitchFx.kt',
     MAIN / 'midi/LiveKeyState.kt',
     MAIN / 'midi/ChannelActivity.kt',
